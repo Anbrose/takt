@@ -584,6 +584,892 @@
           "travelBeforeMinutes": 15
         }
       }
+    },
+    {
+      "name": "located-parent-located-children",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "c1",
+                "lat": 2,
+                "lng": 2,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "c2",
+                "lat": 3,
+                "lng": 3,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {
+        "p|c1": {
+          "minutes": 99,
+          "estimated": false
+        },
+        "c1|c2": {
+          "minutes": 10,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:10:00.000Z",
+          "durationMinutes": 70,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "p": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:10:00.000Z",
+          "durationMinutes": 70,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "c1": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "c2": {
+          "start": "2026-12-05T01:40:00.000Z",
+          "end": "2026-12-05T02:10:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 10,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "located-parent-first-located-child-not-first",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "u",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 20,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "c1",
+                "lat": 2,
+                "lng": 2,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "c2",
+                "lat": 3,
+                "lng": 3,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {
+        "p|c1": {
+          "minutes": 99,
+          "estimated": false
+        },
+        "p|c2": {
+          "minutes": 77,
+          "estimated": false
+        },
+        "c1|c2": {
+          "minutes": 10,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 90,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "p": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 90,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "u": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:20:00.000Z",
+          "durationMinutes": 20,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "c1": {
+          "start": "2026-12-05T01:20:00.000Z",
+          "end": "2026-12-05T01:50:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "c2": {
+          "start": "2026-12-05T02:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 10,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "approximate-into-parent-children",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "c",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "c1",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 10,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "c2",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 10,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:50:00.000Z",
+          "durationMinutes": 50,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "b": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": null,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "c": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:50:00.000Z",
+          "durationMinutes": 20,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        },
+        "c1": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:40:00.000Z",
+          "durationMinutes": 10,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        },
+        "c2": {
+          "start": "2026-12-05T01:40:00.000Z",
+          "end": "2026-12-05T01:50:00.000Z",
+          "durationMinutes": 10,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        }
+      }
+    },
+    {
+      "name": "approximate-from-nested-grandchild",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "a1",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": null,
+                "startsAt": null,
+                "cost": null,
+                "children": [
+                  {
+                    "id": "g",
+                    "lat": null,
+                    "lng": null,
+                    "durationMinutes": null,
+                    "startsAt": null,
+                    "cost": null,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "a2",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 10,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 15,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "c",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "c1",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 5,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:10:00.000Z",
+          "durationMinutes": 10,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a1": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:00:00.000Z",
+          "durationMinutes": null,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "g": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:00:00.000Z",
+          "durationMinutes": null,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a2": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:10:00.000Z",
+          "durationMinutes": 10,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        },
+        "b": {
+          "start": "2026-12-05T01:10:00.000Z",
+          "end": "2026-12-05T01:25:00.000Z",
+          "durationMinutes": 15,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        },
+        "c": {
+          "start": "2026-12-05T01:25:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 5,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        },
+        "c1": {
+          "start": "2026-12-05T01:25:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 5,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": true
+        }
+      }
+    },
+    {
+      "name": "same-point-no-travel",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {
+        "a|b": {
+          "minutes": 99,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:00:00.000Z",
+          "durationMinutes": 60,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "b": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T02:00:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "travel-with-fixed-start",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": 60,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": 2,
+            "lng": 2,
+            "durationMinutes": 30,
+            "startsAt": "2026-12-05T11:20:00+09:00",
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "c",
+            "lat": 3,
+            "lng": 3,
+            "durationMinutes": 30,
+            "startsAt": "2026-12-05T12:30:00+09:00",
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {
+        "a|b": {
+          "minutes": 30,
+          "estimated": true
+        },
+        "b|c": {
+          "minutes": 20,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T04:00:00.000Z",
+          "durationMinutes": 180,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:00:00.000Z",
+          "durationMinutes": 60,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "b": {
+          "start": "2026-12-05T02:20:00.000Z",
+          "end": "2026-12-05T02:50:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 30,
+          "travelEstimated": true,
+          "lateMinutes": 10,
+          "approximate": false
+        },
+        "c": {
+          "start": "2026-12-05T03:30:00.000Z",
+          "end": "2026-12-05T04:00:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 20,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "estimated-travel-after-unlocated",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": 1,
+            "lng": 1,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "u",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 10,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": 2,
+            "lng": 2,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {
+        "a|b": {
+          "minutes": 15,
+          "estimated": true
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:25:00.000Z",
+          "durationMinutes": 85,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "u": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:40:00.000Z",
+          "durationMinutes": 10,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "b": {
+          "start": "2026-12-05T01:55:00.000Z",
+          "end": "2026-12-05T02:25:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 15,
+          "travelEstimated": true,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "parent-span-with-fixed-child",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "x",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "y",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 30,
+                "startsAt": "2026-12-05T12:00:00+09:00",
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T03:30:00.000Z",
+          "durationMinutes": 150,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "p": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T03:30:00.000Z",
+          "durationMinutes": 150,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "x": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "y": {
+          "start": "2026-12-05T03:00:00.000Z",
+          "end": "2026-12-05T03:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
+    },
+    {
+      "name": "parent-sum-with-fixed-child-no-anchor",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "x",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "y",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 30,
+                "startsAt": "2026-12-05T12:00:00+09:00",
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "z",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 20,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": null,
+          "end": null,
+          "durationMinutes": 80,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "p": {
+          "start": null,
+          "end": null,
+          "durationMinutes": 80,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "x": {
+          "start": null,
+          "end": null,
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "y": {
+          "start": "2026-12-05T03:00:00.000Z",
+          "end": "2026-12-05T03:30:00.000Z",
+          "durationMinutes": 30,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        },
+        "z": {
+          "start": "2026-12-05T03:30:00.000Z",
+          "end": "2026-12-05T03:50:00.000Z",
+          "durationMinutes": 20,
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false,
+          "lateMinutes": null,
+          "approximate": false
+        }
+      }
     }
   ],
   "cost": [
