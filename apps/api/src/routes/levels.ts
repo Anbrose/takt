@@ -6,22 +6,7 @@ import { isPermutation, planRoute, prepList, type TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
-import { breadcrumb, loadTask, projectOfTask, type Loaded, type ProjectTree } from '../services/tree.ts';
-
-export function summary(n: TaskNode) {
-  return {
-    id: n.id,
-    name: n.name,
-    short: n.short,
-    place: n.place,
-    address: n.address,
-    lat: n.lat,
-    lng: n.lng,
-    completed: n.completed,
-    prerequisites: n.prerequisites,
-    childCount: n.children.length,
-  };
-}
+import { breadcrumb, costOf, loadTask, projectOfTask, summaryOf, type Loaded, type ProjectTree } from '../services/tree.ts';
 
 function level(tree: ProjectTree, l: Loaded) {
   return {
@@ -29,7 +14,7 @@ function level(tree: ProjectTree, l: Loaded) {
     task: { id: l.node.id, name: l.node.name },
     breadcrumb: breadcrumb(l),
     version: l.row.childrenVersion,
-    children: l.node.children.map(summary),
+    children: l.node.children.map((c) => summaryOf(tree.byId.get(c.id)!)),
   };
 }
 
@@ -58,6 +43,10 @@ export async function createTask(db: Db, parentId: string, body: z.output<typeof
         address: body.address ?? '',
         lat: body.lat ?? null,
         lng: body.lng ?? null,
+        durationMinutes: body.durationMinutes ?? null,
+        costAmount: body.cost?.amount ?? null,
+        costCurrency: body.cost?.currency ?? null,
+        startsAt: body.startsAt ? new Date(body.startsAt) : null,
       })
       .returning();
     const pres = body.prerequisites?.length
@@ -86,6 +75,9 @@ export async function createTask(db: Db, parentId: string, body: z.output<typeof
         .sort((a, b) => a.position - b.position)
         .map((p) => ({ id: p.id, action: p.action, urgency: p.urgency, done: false })),
       childCount: 0,
+      durationMinutes: row!.durationMinutes,
+      cost: costOf(row!),
+      startsAt: row!.startsAt?.toISOString() ?? null,
     };
   });
 }

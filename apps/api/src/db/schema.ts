@@ -4,6 +4,7 @@ import {
   doublePrecision,
   index,
   integer,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -19,6 +20,10 @@ export const projects = pgTable(
     /** Single-user for now; every query is scoped by owner so accounts can be added without a migration. */
     ownerId: text('owner_id').notNull(),
     name: text().notNull(),
+    /** Home currency: costs are totalled in it. */
+    currency: text().notNull().default('CNY'),
+    /** IANA zone the schedule is shown in. */
+    timeZone: text('time_zone').notNull().default('Asia/Shanghai'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('projects_owner_idx').on(t.ownerId, t.createdAt)],
@@ -44,6 +49,11 @@ export const tasks = pgTable(
     address: text().notNull().default(''),
     lat: doublePrecision(),
     lng: doublePrecision(),
+    /** Leaf duration; a parent's is derived from its children. */
+    durationMinutes: integer('duration_minutes'),
+    costAmount: numeric('cost_amount', { precision: 14, scale: 2 }),
+    costCurrency: text('cost_currency'),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     /** Optimistic-concurrency version of this task's child list (membership + order). */
     childrenVersion: integer('children_version').notNull().default(0),
@@ -56,6 +66,11 @@ export const tasks = pgTable(
       .on(t.projectId)
       .where(sql`${t.parentId} is null`),
     check('tasks_geo_pair', sql`(${t.lat} is null) = (${t.lng} is null)`),
+    check('tasks_duration_nonneg', sql`${t.durationMinutes} is null or ${t.durationMinutes} >= 0`),
+    check(
+      'tasks_cost_valid',
+      sql`(${t.costAmount} is null) = (${t.costCurrency} is null) and (${t.costAmount} is null or (${t.costAmount} >= 0 and ${t.costCurrency} ~ '^[A-Z]{3}$'))`,
+    ),
   ],
 );
 

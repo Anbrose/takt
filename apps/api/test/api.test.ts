@@ -364,6 +364,97 @@ describe('进行中', () => {
   });
 });
 
+describe('duration, cost, time and project settings', () => {
+  it('tree returns every task with parentId and position', async () => {
+    const r = await call('GET', `/projects/${project.id}/tree`);
+    expect(r.status).toBe(200);
+    expect(r.body.tasks).toHaveLength(1 + 3 + 16);
+    expect(r.body.tasks[0]).toMatchObject({ id: project.rootTaskId, parentId: null });
+    const osaka = r.body.tasks.filter((t: { parentId: string | null }) => t.parentId === id('osaka'));
+    expect(osaka.map((t: { position: number }) => t.position)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(r.body.project).toMatchObject({ id: project.id });
+    expect((await call('GET', `/projects/${project.id}/tree`, undefined, 'someone-else')).status).toBe(404);
+  });
+
+  it('create and update task fields', async () => {
+    const c = await call('POST', `/tasks/${id('osaka')}/children`, {
+      name: '超市扫货',
+      durationMinutes: 40,
+      cost: { amount: '300.00', currency: 'CNY' },
+    });
+    expect(c.status).toBe(201);
+    expect(c.body).toMatchObject({ durationMinutes: 40, cost: { amount: '300', currency: 'CNY' }, startsAt: null });
+    const u = await call('PATCH', `/tasks/${c.body.id}`, { startsAt: '2026-12-05T10:00:00+09:00' });
+    expect(u.status).toBe(200);
+    expect(new Date(u.body.startsAt).getTime()).toBe(Date.parse('2026-12-05T10:00:00+09:00'));
+    const u2 = await call('PATCH', `/tasks/${c.body.id}`, { cost: null });
+    expect(u2.body.cost).toBeNull();
+    expect(u2.body.durationMinutes).toBe(40);
+    const u3 = await call('PATCH', `/tasks/${c.body.id}`, { cost: { amount: '12.50', currency: 'JPY' }, name: '改名' });
+    expect(u3.body).toMatchObject({ name: '改名', cost: { amount: '12.5', currency: 'JPY' } });
+    expect((await call('PATCH', `/tasks/${c.body.id}`, { lat: 1 })).status).toBe(400);
+  });
+
+  it('cost validation', async () => {
+    for (const cost of [
+      { amount: '-1', currency: 'CNY' },
+      { amount: '12.345', currency: 'CNY' },
+      { amount: '5', currency: 'jpy' },
+      { amount: '5' },
+    ]) {
+      const leaf = (await level(id('osaka'))).body.children[0].id;
+      expect((await call('PATCH', `/tasks/${leaf}`, { cost })).status).toBe(400);
+      expect((await call('POST', `/tasks/${id('osaka')}/children`, { name: 'x', cost })).status).toBe(400);
+    }
+  });
+
+  it('parent rules', async () => {
+    const r = await call('PATCH', `/tasks/${id('osaka')}`, { durationMinutes: 10 });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe('derived_duration');
+    expect((await call('PATCH', `/tasks/${id('osaka')}`, { durationMinutes: null })).status).toBe(200);
+    const root = await call('PATCH', `/tasks/${project.rootTaskId}`, { name: 'x' });
+    expect(root.status).toBe(409);
+    expect(root.body.error).toBe('root_task');
+  });
+
+  it('derived completion', async () => {
+    const leaves = (await level(id('osaka'))).body.children as { id: string }[];
+    const before = await level(project.rootTaskId);
+    expect(before.body.children[0].completed).toBe(false);
+    for (const l of leaves) await call('POST', `/tasks/${l.id}/complete`);
+    const after = await level(project.rootTaskId);
+    expect(after.body.children[0].completed).toBe(true);
+    expect(after.body.children[1].completed).toBe(false);
+  });
+
+  it('project currency and time zone', async () => {
+    const p = await call('POST', '/projects', { name: '东京', currency: 'JPY', timeZone: 'Asia/Tokyo' });
+    expect(p.status).toBe(201);
+    expect(p.body).toMatchObject({ currency: 'JPY', timeZone: 'Asia/Tokyo' });
+    expect((await call('GET', `/projects/${project.id}`)).body).toMatchObject({
+      currency: 'CNY',
+      timeZone: 'Asia/Shanghai',
+    });
+    expect((await call('POST', '/projects', { name: 'x', timeZone: 'Mars/Base' })).status).toBe(400);
+    expect((await call('PATCH', `/projects/${project.id}`, { timeZone: 'Mars/Base' })).status).toBe(400);
+    expect((await call('PATCH', `/projects/${project.id}`, {})).status).toBe(400);
+    const u = await call('PATCH', `/projects/${project.id}`, { currency: 'USD' });
+    expect(u.body).toMatchObject({ currency: 'USD', name: '日本旅行' });
+    const t = await call('PATCH', `/projects/${project.id}`, { name: '新名' });
+    expect(t.body.name).toBe('新名');
+  });
+
+  it('timeZone change keeps instants', async () => {
+    const leaf = (await level(id('osaka'))).body.children[0].id;
+    const at = '2026-12-05T10:00:00+09:00';
+    await call('PATCH', `/tasks/${leaf}`, { startsAt: at });
+    await call('PATCH', `/projects/${project.id}`, { timeZone: 'Asia/Tokyo' });
+    const got = (await level(id('osaka'))).body.children[0];
+    expect(new Date(got.startsAt).getTime()).toBe(Date.parse(at));
+  });
+});
+
 describe('ownership & errors', () => {
   it("hides other owners' data behind 404", async () => {
     expect((await call('GET', '/projects', undefined, 'someone-else')).body.projects).toEqual([]);

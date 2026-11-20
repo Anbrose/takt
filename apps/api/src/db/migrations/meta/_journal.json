@@ -15,6 +15,13 @@
       "when": 1794629632080,
       "tag": "0001_address",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795189459394,
+      "tag": "0002_slow_invaders",
+      "breakpoints": true
     }
   ]
 }

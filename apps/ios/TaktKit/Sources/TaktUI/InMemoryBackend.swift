@@ -36,7 +36,7 @@ public actor InMemoryBackend: TaktBackend {
     public func createProject(name: String) async throws -> Project {
         try check("createProject")
         let root = add(parent: nil, name: name)
-        let p = Project(id: newId(), name: name, rootTaskId: root, createdAt: Date())
+        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date())
         projectList.insert(p, at: 0)
         return p
     }
@@ -132,7 +132,8 @@ public actor InMemoryBackend: TaktBackend {
         nodes[id] = Node(
             summary: TaskSummary(
                 id: id, name: name, short: short ?? name, place: place, address: address, lat: lat, lng: lng,
-                completed: false, prerequisites: pres, childCount: 0
+                completed: false, prerequisites: pres, childCount: 0,
+                durationMinutes: nil, cost: nil, startsAt: nil
             ),
             parent: parent
         )
