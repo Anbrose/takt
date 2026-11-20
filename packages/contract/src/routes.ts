@@ -192,6 +192,16 @@ export const routes = {
     status: 200,
     errors: [404],
   },
+  getRates: {
+    operationId: 'getRates',
+    method: 'GET',
+    path: '/fx',
+    summary: 'Daily exchange rates for a base currency (cached)',
+    query: S.FxQuery,
+    response: S.Rates,
+    status: 200,
+    errors: [400, 503],
+  },
 } as const satisfies Record<string, RouteDef>;
 
 export type Routes = typeof routes;

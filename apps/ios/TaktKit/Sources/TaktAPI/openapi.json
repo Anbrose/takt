@@ -840,6 +840,55 @@
           }
         }
       }
+    },
+    "/fx": {
+      "get": {
+        "operationId": "getRates",
+        "summary": "Daily exchange rates for a base currency (cached)",
+        "parameters": [
+          {
+            "name": "base",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rates"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1361,6 +1410,35 @@
         ],
         "additionalProperties": false,
         "description": "Every task of a project (root included), parent-first then by position."
+      },
+      "Rates": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "rates": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "base",
+          "date",
+          "rates"
+        ],
+        "additionalProperties": false,
+        "description": "Units of each currency per 1 unit of base; rates[base] = 1."
       },
       "ReorderLevel": {
         "type": "object",

@@ -1,11 +1,14 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   doublePrecision,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -90,4 +93,16 @@ export const prerequisites = pgTable(
     index('prerequisites_task_idx').on(t.taskId, t.position),
     check('prerequisites_urgency', sql`${t.urgency} in ('early', 'before', 'onsite')`),
   ],
+);
+
+/** Daily exchange-rate snapshots per base currency; the newest row doubles as the offline fallback. */
+export const fxRates = pgTable(
+  'fx_rates',
+  {
+    base: text().notNull(),
+    date: date({ mode: 'string' }).notNull(),
+    rates: jsonb().$type<Record<string, number>>().notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.base, t.date] })],
 );

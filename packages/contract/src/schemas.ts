@@ -240,12 +240,21 @@ export const RunState = z
   })
   .meta({ id: 'RunState', description: '进行中: current = first incomplete leaf in plan order.' });
 
+export const Rates = z
+  .object({
+    base: z.string().regex(/^[A-Z]{3}$/),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    rates: z.record(z.string(), z.number()),
+  })
+  .meta({ id: 'Rates', description: 'Units of each currency per 1 unit of base; rates[base] = 1.' });
+
 export const ApiError = z
   .object({ error: z.string(), message: z.string(), issues: z.array(z.unknown()).optional() })
   .meta({ id: 'ApiError' });
 
 // Path / query parameters (flat, primitives only).
 export const ProjectParams = z.object({ projectId: z.uuid() });
+export const FxQuery = z.object({ base: z.string().regex(/^[A-Z]{3}$/) });
 export const TaskParams = z.object({ taskId: z.uuid() });
 export const PrerequisiteParams = z.object({ prerequisiteId: z.uuid() });
 export const PlanQuery = z.object({
