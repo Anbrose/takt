@@ -1,0 +1,823 @@
+{
+  "schedule": [
+    {
+      "name": "chain-basic",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 40,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "c",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 20,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 90
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:40:00.000Z",
+          "durationMinutes": 40,
+          "travelBeforeMinutes": 0
+        },
+        "b": {
+          "start": "2026-12-05T01:40:00.000Z",
+          "end": "2026-12-05T02:10:00.000Z",
+          "durationMinutes": 30
+        },
+        "c": {
+          "start": "2026-12-05T02:10:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 20
+        }
+      }
+    },
+    {
+      "name": "travel-between-places",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "osaka",
+            "lat": 34.69,
+            "lng": 135.52,
+            "durationMinutes": 120,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "usj",
+            "lat": 34.665,
+            "lng": 135.432,
+            "durationMinutes": 240,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {
+        "osaka|usj": {
+          "minutes": 60,
+          "estimated": true
+        }
+      },
+      "expected": {
+        "root": {
+          "durationMinutes": 420,
+          "end": "2026-12-05T08:00:00.000Z"
+        },
+        "osaka": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T03:00:00.000Z",
+          "travelBeforeMinutes": 0,
+          "travelEstimated": false
+        },
+        "usj": {
+          "start": "2026-12-05T04:00:00.000Z",
+          "end": "2026-12-05T08:00:00.000Z",
+          "travelBeforeMinutes": 60,
+          "travelEstimated": true
+        }
+      }
+    },
+    {
+      "name": "unlocated-in-middle",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "hotel",
+            "lat": 34.7,
+            "lng": 135.5,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "market",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 40,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "museum",
+            "lat": 34.69,
+            "lng": 135.49,
+            "durationMinutes": 90,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {
+        "hotel|museum": {
+          "minutes": 25,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "durationMinutes": 185,
+          "end": "2026-12-05T04:05:00.000Z"
+        },
+        "hotel": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "travelBeforeMinutes": 0
+        },
+        "market": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T02:10:00.000Z",
+          "travelBeforeMinutes": 0
+        },
+        "museum": {
+          "start": "2026-12-05T02:35:00.000Z",
+          "end": "2026-12-05T04:05:00.000Z",
+          "travelBeforeMinutes": 25
+        }
+      }
+    },
+    {
+      "name": "overnight-wait",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T20:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "osaka",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "a",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 190,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "tokyo",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": "2026-12-06T09:00:00+09:00",
+            "cost": null,
+            "children": [
+              {
+                "id": "b",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 60,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "c",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": 60,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-05T11:00:00.000Z",
+          "end": "2026-12-06T02:00:00.000Z",
+          "durationMinutes": 900
+        },
+        "osaka": {
+          "start": "2026-12-05T11:00:00.000Z",
+          "end": "2026-12-05T14:10:00.000Z",
+          "durationMinutes": 190,
+          "lateMinutes": null
+        },
+        "tokyo": {
+          "start": "2026-12-06T00:00:00.000Z",
+          "end": "2026-12-06T02:00:00.000Z",
+          "durationMinutes": 120,
+          "lateMinutes": null
+        },
+        "b": {
+          "start": "2026-12-06T00:00:00.000Z",
+          "end": "2026-12-06T01:00:00.000Z"
+        },
+        "c": {
+          "start": "2026-12-06T01:00:00.000Z",
+          "end": "2026-12-06T02:00:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "late",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T08:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 145,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 30,
+            "startsAt": "2026-12-05T10:00:00+09:00",
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": "2026-12-04T23:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": 150
+        },
+        "a": {
+          "start": "2026-12-04T23:00:00.000Z",
+          "end": "2026-12-05T01:25:00.000Z",
+          "lateMinutes": null
+        },
+        "b": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "lateMinutes": 25
+        }
+      }
+    },
+    {
+      "name": "missing-duration",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 30,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          },
+          {
+            "id": "c",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 20,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "durationMinutes": 50
+        },
+        "a": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "approximate": false
+        },
+        "b": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z",
+          "durationMinutes": null,
+          "approximate": false
+        },
+        "c": {
+          "start": "2026-12-05T01:30:00.000Z",
+          "end": "2026-12-05T01:50:00.000Z",
+          "approximate": true
+        }
+      }
+    },
+    {
+      "name": "no-anchor-no-durations",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": null,
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "a1",
+                "lat": null,
+                "lng": null,
+                "durationMinutes": null,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": null,
+            "children": []
+          }
+        ]
+      },
+      "travel": {},
+      "expected": {
+        "root": {
+          "start": null,
+          "end": null,
+          "durationMinutes": null
+        },
+        "a": {
+          "start": null,
+          "end": null,
+          "durationMinutes": null
+        },
+        "a1": {
+          "start": null,
+          "end": null,
+          "durationMinutes": null
+        },
+        "b": {
+          "start": null,
+          "end": null,
+          "durationMinutes": null
+        }
+      }
+    },
+    {
+      "name": "parent-derived-unanchored",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 999,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "x",
+                "lat": 35,
+                "lng": 135,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "y",
+                "lat": 35.1,
+                "lng": 135.1,
+                "durationMinutes": 45,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {
+        "x|y": {
+          "minutes": 15,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": null,
+          "end": null,
+          "durationMinutes": 90
+        },
+        "p": {
+          "start": null,
+          "end": null,
+          "durationMinutes": 90
+        },
+        "x": {
+          "start": null,
+          "durationMinutes": 30
+        },
+        "y": {
+          "start": null,
+          "durationMinutes": 45,
+          "travelBeforeMinutes": 15
+        }
+      }
+    },
+    {
+      "name": "parent-derived-anchored",
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": "2026-12-05T10:00:00+09:00",
+        "cost": null,
+        "children": [
+          {
+            "id": "p",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": 999,
+            "startsAt": null,
+            "cost": null,
+            "children": [
+              {
+                "id": "x",
+                "lat": 35,
+                "lng": 135,
+                "durationMinutes": 30,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              },
+              {
+                "id": "y",
+                "lat": 35.1,
+                "lng": 135.1,
+                "durationMinutes": 45,
+                "startsAt": null,
+                "cost": null,
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "travel": {
+        "x|y": {
+          "minutes": 15,
+          "estimated": false
+        }
+      },
+      "expected": {
+        "root": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 90
+        },
+        "p": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "durationMinutes": 90
+        },
+        "x": {
+          "start": "2026-12-05T01:00:00.000Z",
+          "end": "2026-12-05T01:30:00.000Z"
+        },
+        "y": {
+          "start": "2026-12-05T01:45:00.000Z",
+          "end": "2026-12-05T02:30:00.000Z",
+          "travelBeforeMinutes": 15
+        }
+      }
+    }
+  ],
+  "cost": [
+    {
+      "name": "mixed",
+      "currency": "CNY",
+      "rates": {
+        "base": "CNY",
+        "date": "2026-11-20",
+        "rates": {
+          "CNY": 1,
+          "JPY": 20
+        }
+      },
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": {
+          "amount": "100",
+          "currency": "CNY"
+        },
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": {
+              "amount": "3000",
+              "currency": "JPY"
+            },
+            "children": []
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "amount": 250,
+          "unconverted": []
+        },
+        "a": {
+          "amount": 150,
+          "unconverted": []
+        }
+      }
+    },
+    {
+      "name": "unconverted",
+      "currency": "CNY",
+      "rates": {
+        "base": "CNY",
+        "date": "2026-11-20",
+        "rates": {
+          "CNY": 1,
+          "JPY": 20
+        }
+      },
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": {
+          "amount": "100",
+          "currency": "CNY"
+        },
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": {
+              "amount": "500",
+              "currency": "TWD"
+            },
+            "children": []
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "amount": 100,
+          "unconverted": [
+            {
+              "amount": "500",
+              "currency": "TWD"
+            }
+          ]
+        },
+        "a": {
+          "amount": 0,
+          "unconverted": [
+            {
+              "amount": "500",
+              "currency": "TWD"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no-rates",
+      "currency": "CNY",
+      "rates": null,
+      "tree": {
+        "id": "root",
+        "lat": null,
+        "lng": null,
+        "durationMinutes": null,
+        "startsAt": null,
+        "cost": {
+          "amount": "100",
+          "currency": "CNY"
+        },
+        "children": [
+          {
+            "id": "a",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": {
+              "amount": "3000",
+              "currency": "JPY"
+            },
+            "children": []
+          },
+          {
+            "id": "b",
+            "lat": null,
+            "lng": null,
+            "durationMinutes": null,
+            "startsAt": null,
+            "cost": {
+              "amount": "50",
+              "currency": "CNY"
+            },
+            "children": []
+          }
+        ]
+      },
+      "expected": {
+        "root": {
+          "amount": 150,
+          "unconverted": [
+            {
+              "amount": "3000",
+              "currency": "JPY"
+            }
+          ]
+        },
+        "a": {
+          "amount": 0,
+          "unconverted": [
+            {
+              "amount": "3000",
+              "currency": "JPY"
+            }
+          ]
+        },
+        "b": {
+          "amount": 50,
+          "unconverted": []
+        }
+      }
+    }
+  ],
+  "format": {
+    "minutes": [
+      {
+        "min": 0,
+        "text": "0 分"
+      },
+      {
+        "min": 40,
+        "text": "40 分"
+      },
+      {
+        "min": 60,
+        "text": "1 小时"
+      },
+      {
+        "min": 80,
+        "text": "1 小时 20 分"
+      },
+      {
+        "min": 125,
+        "text": "2 小时 5 分"
+      }
+    ],
+    "money": [
+      {
+        "amount": 300,
+        "currency": "CNY",
+        "home": "CNY",
+        "text": "¥300"
+      },
+      {
+        "amount": 12.5,
+        "currency": "USD",
+        "home": "USD",
+        "text": "$12.50"
+      },
+      {
+        "amount": 3000,
+        "currency": "JPY",
+        "home": "CNY",
+        "text": "JPY 3,000"
+      },
+      {
+        "amount": 3000,
+        "currency": "JPY",
+        "home": "JPY",
+        "text": "¥3,000"
+      },
+      {
+        "amount": 1234567.891,
+        "currency": "EUR",
+        "home": "EUR",
+        "text": "€1,234,567.89"
+      },
+      {
+        "amount": 99.999,
+        "currency": "TWD",
+        "home": "CNY",
+        "text": "TWD 100"
+      }
+    ]
+  }
+}
