@@ -24,7 +24,20 @@ public actor InMemoryBackend: TaktBackend {
     public static let cnyRates: [String: Double] = ["CNY": 1, "JPY": 20, "USD": 0.14]
     static let ratesDate = "2026-11-21"
 
+    /// Calls (by name prefix) whose answer is computed at once but returned after a delay.
+    private var delays: [String: Duration] = [:]
+
     public init() {}
+
+    /// The next `call` (e.g. "tree") answers with the data as it is now, but only after `delay`,
+    /// so a later call can overtake it.
+    public func delayNextCall(on call: String, by delay: Duration) { delays[call] = delay }
+
+    private func delayIfAsked(_ call: String) async {
+        guard let key = delays.keys.first(where: { call.hasPrefix($0) }), let d = delays.removeValue(forKey: key)
+        else { return }
+        try? await Task.sleep(for: d)
+    }
 
     /// `call`: only fail the next call with this name (e.g. "rates"); nil = whatever comes next.
     public func failNextCall(with error: Error, on call: String? = nil) {
@@ -146,7 +159,9 @@ public actor InMemoryBackend: TaktBackend {
             for (i, c) in n.children.enumerated() { walk(c, position: i) }
         }
         walk(project.rootTaskId, position: 0)
-        return ProjectTree(project: project, tasks: tasks)
+        let tree = ProjectTree(project: project, tasks: tasks)
+        await delayIfAsked("tree \(projectId)")
+        return tree
     }
 
     public func updateTask(

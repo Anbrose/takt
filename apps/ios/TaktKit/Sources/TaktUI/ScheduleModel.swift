@@ -21,6 +21,8 @@ public final class ScheduleModel {
     /// Children by parent id, in saved order.
     private var children: [String: [TreeTask]] = [:]
     private var byId: [String: TreeTask] = [:]
+    /// Bumped by each tree load; a response is dropped if a newer load started after it.
+    @ObservationIgnored private var generation = 0
 
     public init(project: Project, backend: any TaktBackend, travel: TravelTimes) {
         self.project = project
@@ -55,8 +57,11 @@ public final class ScheduleModel {
     }
 
     private func loadTree() async {
+        generation += 1
+        let mine = generation
         do {
             let t = try await backend.tree(project.id)
+            guard mine == generation else { return } // a newer load is (or was) on its way
             tree = t
             project = t.project
             byId = Dictionary(t.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

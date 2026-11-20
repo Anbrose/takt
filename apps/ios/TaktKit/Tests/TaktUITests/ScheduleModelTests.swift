@@ -162,6 +162,69 @@ private func straightLine() -> TravelTimes {
     }
 }
 
+/// Rate-limited on the first request, then answers.
+private actor ThrottledOnce: TravelProvider {
+    var calls = 0
+    func transitMinutes(_ a: GeoPoint, _ b: GeoPoint) async throws -> Double? {
+        calls += 1
+        if calls == 1 { throw TravelThrottled() }
+        return 42
+    }
+}
+
+private actor AlwaysThrottled: TravelProvider {
+    var calls = 0
+    func transitMinutes(_ a: GeoPoint, _ b: GeoPoint) async throws -> Double? {
+        calls += 1
+        throw TravelThrottled()
+    }
+}
+
+@MainActor
+@Suite struct TravelTimesTests {
+    let a = GeoPoint(lat: 34.6873, lng: 135.5262)
+    let b = GeoPoint(lat: 34.6654, lng: 135.4323)
+
+    @Test func throttledPairPausesAndResolves() async throws {
+        let provider = ThrottledOnce()
+        let travel = TravelTimes(provider: provider, cacheURL: nil, throttlePause: .milliseconds(5))
+        #expect(travel.minutes(a, b).estimated)
+        for _ in 0..<200 where travel.version == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(travel.minutes(a, b) == Travel(minutes: 42, estimated: false))
+        #expect(await provider.calls == 2)
+    }
+
+    @Test func throttlingGivesUpOnAPairAfterThreePauses() async throws {
+        let provider = AlwaysThrottled()
+        let travel = TravelTimes(provider: provider, cacheURL: nil, throttlePause: .milliseconds(1))
+        _ = travel.minutes(a, b)
+        for _ in 0..<200 where await provider.calls < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await provider.calls == 4) // first try + 3 retries after pauses, then no more
+        #expect(travel.minutes(a, b).estimated)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(await provider.calls == 4) // not queued again this launch
+    }
+}
+
+@MainActor
+@Suite struct ScheduleRefreshOrderTests {
+    @Test func newerTreeWinsOverASlowOlderResponse() async throws {
+        let f = try await fixture()
+        let m = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        await m.load()
+
+        await f.backend.delayNextCall(on: "tree", by: .milliseconds(200))
+        let slow = Task { await m.refresh() } // snapshots the 60-minute tree, answers late
+        try await Task.sleep(for: .milliseconds(20))
+        _ = try await f.backend.updateTask(f.spots[0], UpdateTaskBody(durationMinutes: 15))
+        await m.refresh() // newer, answers at once
+        await slow.value
+
+        #expect(m.slots(level: f.osaka, order: f.spots)[f.spots[0]]?.durationMinutes == 15)
+    }
+}
+
 @Suite struct InMemoryBackendPatchTests {
     @Test func clearsAndRefusesLikeTheServer() async throws {
         let f = try await fixture()

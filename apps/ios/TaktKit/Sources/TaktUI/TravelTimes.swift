@@ -35,8 +35,10 @@ public struct MapKitTravelProvider: TravelProvider {
             do {
                 let eta = try await MKDirections(request: request).calculateETA()
                 return eta.expectedTravelTime / 60
-            } catch let e as MKError where e.code == .loadingThrottled && attempt < 3 {
-                // MapKit allows ~50 requests a minute per app; back off and retry.
+            } catch let e as MKError where e.code == .loadingThrottled {
+                // MapKit allows ~50 requests a minute per app; back off and retry, then let the
+                // queue pause (TravelThrottled below).
+                guard attempt < 3 else { break }
                 try await Task.sleep(for: delay)
                 delay *= 2
             } catch let e as MKError where e.code == .directionsNotFound {
@@ -82,8 +84,8 @@ public final class TravelTimes {
 
     /// Average transit speed for the estimate (km/h).
     public nonisolated static let estimateSpeed = 30.0
-    /// How long the queue waits after the provider gives up on rate limiting.
-    nonisolated static let throttlePause: Duration = .seconds(60)
+    /// Pauses for one pair before it is given up for this launch.
+    nonisolated static let maxPauses = 3
 
     public nonisolated static func estimate(_ a: GeoPoint, _ b: GeoPoint) -> Double {
         Geo.haversineKm(a, b) / estimateSpeed * 60
@@ -107,10 +109,14 @@ public final class TravelTimes {
     @ObservationIgnored private var queued: [(Key, GeoPoint, GeoPoint)] = []
     @ObservationIgnored private var inFlight: Set<Key> = []
     @ObservationIgnored private var worker: Task<Void, Never>?
+    /// How long the queue waits after the provider gives up on rate limiting.
+    @ObservationIgnored private let throttlePause: Duration
+    @ObservationIgnored private var pauses: [Key: Int] = [:]
 
-    public init(provider: any TravelProvider, cacheURL: URL?) {
+    public init(provider: any TravelProvider, cacheURL: URL?, throttlePause: Duration = .seconds(60)) {
         self.provider = provider
         self.cacheURL = cacheURL
+        self.throttlePause = throttlePause
         if let cacheURL, let data = try? Data(contentsOf: cacheURL),
            let saved = try? JSONDecoder().decode([String: Double].self, from: data) {
             for (k, v) in saved { if let key = Key(k) { known[key] = v } }
@@ -145,9 +151,17 @@ public final class TravelTimes {
                     inFlight.remove(key)
                 }
             } catch is TravelThrottled {
-                log.info("travel throttled; pausing")
-                queued.insert((key, a, b), at: 0)
-                try? await Task.sleep(for: Self.throttlePause)
+                let n = pauses[key, default: 0] + 1
+                pauses[key] = n
+                if n > Self.maxPauses {
+                    log.info("travel throttled \(key.string, privacy: .public); giving up for this launch")
+                    unavailable.insert(key)
+                    inFlight.remove(key)
+                } else {
+                    log.info("travel throttled; pausing")
+                    queued.insert((key, a, b), at: 0)
+                    try? await Task.sleep(for: throttlePause)
+                }
             } catch {
                 log.info("travel unavailable \(key.string, privacy: .public): \(String(describing: error), privacy: .public)")
                 unavailable.insert(key)
