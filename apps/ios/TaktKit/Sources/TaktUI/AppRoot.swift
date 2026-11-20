@@ -14,10 +14,16 @@ public struct AppRoot: View {
     /// First launch shows 重播 / 开始; afterwards the splash plays and hands over by itself.
     @AppStorage("splash.seen") private var splashSeen = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    /// Transit times for every project: Apple Maps in the app, straight-line in `-demo`.
+    @State private var travel: TravelTimes
     private let info: ProcessInfo
 
     public init(info: ProcessInfo = .processInfo) {
         self.info = info
+        let demo = info.arguments.contains("-demo")
+        _travel = State(initialValue: demo
+            ? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
+            : TravelTimes(provider: MapKitTravelProvider(), cacheURL: TravelTimes.defaultCacheURL))
     }
 
     public static let defaultServer = URL(string: "http://127.0.0.1:3000")!
@@ -26,7 +32,7 @@ public struct AppRoot: View {
         ZStack {
             // Loads underneath while the splash plays.
             if let backend {
-                RootView(backend: backend)
+                RootView(backend: backend, travel: travel)
             } else {
                 Palette.bg.ignoresSafeArea()
             }

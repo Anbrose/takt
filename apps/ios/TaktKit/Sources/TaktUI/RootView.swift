@@ -11,8 +11,9 @@ public struct RootView: View {
     /// UI tests only see one screen), and put back under the project just before popping.
     @State private var listMounted = true
 
-    public init(backend: any TaktBackend) {
-        _app = State(initialValue: AppModel(backend: backend))
+    /// `travel` is shared by every project; the straight-line one suits previews and tests.
+    public init(backend: any TaktBackend, travel: TravelTimes) {
+        _app = State(initialValue: AppModel(backend: backend, travel: travel))
     }
 
     private var theme: Binding<ThemeChoice> {
@@ -105,9 +106,10 @@ public struct RootView: View {
 
 private struct PreviewHost: View {
     @State private var backend: InMemoryBackend?
+    @State private var travel = TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
     var body: some View {
         Group {
-            if let backend { RootView(backend: backend) } else { Color.clear }
+            if let backend { RootView(backend: backend, travel: travel) } else { Color.clear }
         }
         .task { backend = await InMemoryBackend.sample() }
     }

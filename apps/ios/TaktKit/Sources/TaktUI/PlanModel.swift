@@ -14,6 +14,8 @@ public final class PlanModel {
 
     public let project: Project
     private let backend: any TaktBackend
+    /// Times and costs for the whole project; refreshed after every change on any level.
+    public let schedule: ScheduleModel
     /// Level models by task id, kept so selection survives going back and forth.
     private var models: [String: LevelModel] = [:]
 
@@ -24,9 +26,13 @@ public final class PlanModel {
     /// 地图 on/off — shared by all levels, closes when moving between levels.
     public var mapOn = false
 
-    public init(project: Project, backend: any TaktBackend) {
+    public init(project: Project, backend: any TaktBackend, travel: TravelTimes? = nil) {
         self.project = project
         self.backend = backend
+        self.schedule = ScheduleModel(
+            project: project, backend: backend,
+            travel: travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
+        )
         self.path = [project.rootTaskId]
     }
 
@@ -40,6 +46,8 @@ public final class PlanModel {
     public func model(for taskId: String) -> LevelModel {
         if let m = models[taskId] { return m }
         let m = LevelModel(taskId: taskId, backend: backend)
+        let schedule = schedule
+        m.onChange = { await schedule.refresh() }
         models[taskId] = m
         return m
     }
@@ -80,9 +88,12 @@ public final class AppModel {
     /// Short failure message for the list's toast.
     public var notice: String?
     private let backend: any TaktBackend
+    /// One cache of travel times for every project.
+    private let travel: TravelTimes
 
-    public init(backend: any TaktBackend) {
+    public init(backend: any TaktBackend, travel: TravelTimes? = nil) {
         self.backend = backend
+        self.travel = travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
     }
 
     public func start(animation: Animation? = nil) async {
@@ -100,7 +111,7 @@ public final class AppModel {
     }
 
     public func openProject(_ project: Project, animation: Animation? = nil) {
-        withAnimation(animation) { open = PlanModel(project: project, backend: backend) }
+        withAnimation(animation) { open = PlanModel(project: project, backend: backend, travel: travel) }
     }
 
     public func closeProject(animation: Animation? = nil) {
