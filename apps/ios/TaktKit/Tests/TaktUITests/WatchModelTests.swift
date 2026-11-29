@@ -185,4 +185,52 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         await m.markSeen()
         #expect(m.badge?.newCount == 0)
     }
+
+    @Test func commitActionDecides() {
+        typealias M = WatchModel
+        #expect(M.commitAction(loaded: false, switchOn: true, canEnable: true, isWatching: true) == .none)
+        #expect(M.commitAction(loaded: true, switchOn: false, canEnable: true, isWatching: true) == .disable)
+        #expect(M.commitAction(loaded: true, switchOn: false, canEnable: false, isWatching: false) == .none)
+        #expect(M.commitAction(loaded: true, switchOn: true, canEnable: true, isWatching: false) == .save)
+        // Start time cleared: the watch stays (the server makes it inactive).
+        #expect(M.commitAction(loaded: true, switchOn: true, canEnable: false, isWatching: true) == .none)
+    }
+
+    @Test func clearingTheStartTimeKeepsTheWatchAndItsNews() async throws {
+        let (m, b, osaka) = try await loaded()
+        await m.save()
+        await b.addWatchItem(taskId: osaka, keyword: "大阪府", summary: "s", url: "https://a.example/", source: "a.example")
+        _ = try await b.updateTask(osaka, UpdateTaskBody(), clearing: [.startsAt])
+        m.startsAt = nil
+        #expect(await m.commit(switchOn: true))
+        #expect(await !b.calls.contains { $0.hasPrefix("deleteWatch") })
+        #expect(try await b.watch(osaka).watch?.items.count == 1)
+    }
+
+    @Test func switchOffStopsTheWatch() async throws {
+        let (m, b, osaka) = try await loaded()
+        await m.save()
+        #expect(await m.commit(switchOn: false))
+        #expect(try await b.watch(osaka).watch == nil)
+    }
+
+    @Test func failedLoadMakesCommitANoOp() async throws {
+        let (b, osaka) = try await fixture()
+        _ = try await b.putWatch(osaka, lead: ._1m, keywords: ["自定"])
+        await b.failNextCall(with: BackendError.unexpected(status: 500), on: "watch")
+        let m = WatchModel(backend: b, taskId: osaka, startsAt: Date().addingTimeInterval(86_400))
+        await m.load()
+        #expect(m.notice != nil)
+        let calls = await b.calls.count
+        #expect(await m.commit(switchOn: true), "a stale load notice is not a save failure")
+        #expect(await b.calls.count == calls, "no PUT over the saved keywords")
+        #expect(try await b.watch(osaka).watch?.keywords == ["自定"])
+    }
+
+    @Test func commitReportsAFailedSave() async throws {
+        let (m, b, _) = try await loaded()
+        await b.failNextCall(with: URLError(.notConnectedToInternet), on: "putWatch")
+        #expect(await !m.commit(switchOn: true))
+        #expect(m.notice == "保存失败")
+    }
 }

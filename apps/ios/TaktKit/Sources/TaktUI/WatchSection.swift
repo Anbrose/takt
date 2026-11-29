@@ -58,7 +58,8 @@ struct WatchSection: View {
             }
             Toggle("监测", isOn: $on)
                 .toggleStyle(WatchSwitchStyle())
-                .disabled(!watch.canEnable)
+                // Also while the watch hasn't loaded: its state is unknown.
+                .disabled(!watch.canEnable || watch.view == nil)
                 .accessibilityIdentifier("watch.switch")
         }
         .frame(minHeight: Metrics.hit)

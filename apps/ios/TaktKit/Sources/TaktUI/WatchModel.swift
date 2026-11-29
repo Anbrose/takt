@@ -86,6 +86,33 @@ public final class WatchModel {
         }
     }
 
+    /// What 编辑任务's 保存 does with the watch.
+    public enum Commit: Equatable, Sendable { case none, save, disable }
+
+    /// - Not loaded: nothing (the switch can't be trusted, and a PUT would overwrite the saved keywords).
+    /// - Switch off: stop an existing watch.
+    /// - Switch on: save, unless there is no start time — then the watch is left alone and the server marks it
+    ///   inactive (clearing 开始时间 must not delete the collected news).
+    public static func commitAction(loaded: Bool, switchOn: Bool, canEnable: Bool, isWatching: Bool) -> Commit {
+        guard loaded else { return .none }
+        if !switchOn { return isWatching ? .disable : .none }
+        return canEnable ? .save : .none
+    }
+
+    /// 保存 in 编辑任务, after the task itself was saved. Returns false when a watch call failed (`notice` says why).
+    /// A stale `notice` from an earlier load doesn't count.
+    @discardableResult
+    public func commit(switchOn: Bool) async -> Bool {
+        let action = Self.commitAction(
+            loaded: view != nil, switchOn: switchOn, canEnable: canEnable, isWatching: isWatching)
+        switch action {
+        case .none: return true
+        case .save: await save()
+        case .disable: await disable()
+        }
+        return notice == nil
+    }
+
     /// Marks the collected news as seen. Quiet on failure: the badge just stays.
     public func markSeen() async {
         guard newCount > 0 else { return }

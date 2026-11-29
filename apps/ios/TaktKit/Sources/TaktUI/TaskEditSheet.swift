@@ -207,13 +207,8 @@ private struct TaskEditForm: View {
             guard await level.update(task.id, name: name, place: place, location: picked, startsAt: startsAt)
             else { return }
             watch.startsAt = startsAt
-            if watchOn && watch.canEnable {
-                await watch.save()
-            } else if watch.isWatching {
-                await watch.disable()
-            }
-            if let notice = watch.notice {
-                level.notice = notice
+            guard await watch.commit(switchOn: watchOn) else {
+                level.notice = watch.notice
                 return
             }
             if watch.view != nil { level.setWatch(task.id, watch.badge) }
