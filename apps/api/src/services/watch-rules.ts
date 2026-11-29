@@ -48,3 +48,23 @@ export function monthOf(d: Date): string {
 export function cacheKey(keyword: string): string {
   return keyword.normalize('NFKC').trim().toLowerCase();
 }
+
+const ZONE_COUNTRY: Record<string, string> = {
+  'Asia/Tokyo': 'JP',
+  'Asia/Shanghai': 'CN',
+  'Asia/Hong_Kong': 'HK',
+  'Asia/Taipei': 'TW',
+  'Asia/Seoul': 'KR',
+  'Asia/Singapore': 'SG',
+  'Europe/London': 'GB',
+  'America/New_York': 'US',
+  'America/Chicago': 'US',
+  'America/Denver': 'US',
+  'America/Los_Angeles': 'US',
+};
+
+/** ISO 3166 alpha-2 country of an IANA zone, for weather alerts; null when unknown. */
+export function countryOfTimeZone(tz: string): string | null {
+  if (tz.startsWith('Australia/')) return 'AU';
+  return ZONE_COUNTRY[tz] ?? null;
+}

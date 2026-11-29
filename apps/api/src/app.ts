@@ -13,6 +13,7 @@ import { searchRoutes } from './routes/search.ts';
 import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
 import { taskRoutes } from './routes/tasks.ts';
 import { watchRoutes } from './routes/watch.ts';
+import type { WatchAppCtx } from './services/watch-tick.ts';
 import { defaultWatchLimits, type WatchLimits } from './services/watch-view.ts';
 import { BraveSearcher } from './watch/brave-search.ts';
 import { FakeSearcher, type Searcher } from './watch/search.ts';
@@ -108,7 +109,7 @@ export function buildApp({
   now = () => new Date(),
 }: AppOptions) {
   const providers = searcher && summarizer && weather ? null : defaultWatchProviders();
-  const watch = {
+  const watch: WatchAppCtx = {
     now,
     limits: watchLimits,
     searcher: searcher ?? providers!.searcher,

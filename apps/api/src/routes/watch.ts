@@ -6,7 +6,8 @@ import { projects, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
 import { loadTask, loadTree } from '../services/tree.ts';
 import { nextCheckAt } from '../services/watch-rules.ts';
-import { watchView, type WatchCtx } from '../services/watch-view.ts';
+import type { WatchAppCtx } from '../services/watch-tick.ts';
+import { watchView } from '../services/watch-view.ts';
 
 /** The owner's other watches that are active now: future startsAt and not (derived) completed. */
 async function activeOthers(db: Db, owner: string, taskId: string, now: Date): Promise<number> {
@@ -27,7 +28,7 @@ async function activeOthers(db: Db, owner: string, taskId: string, now: Date): P
   return n;
 }
 
-export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchCtx) {
+export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchAppCtx) {
   const view = (owner: string, taskId: string) => watchView(db, owner, taskId, now(), limits);
 
   route(app, owner, routes.getWatch, async ({ owner, params }) => view(owner, params.taskId));

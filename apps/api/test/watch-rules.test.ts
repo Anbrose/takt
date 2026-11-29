@@ -3,6 +3,7 @@ import type { TaskNode } from '@takt/core';
 import type { Loaded } from '../src/services/tree.ts';
 import {
   cacheKey,
+  countryOfTimeZone,
   LEAD_MS,
   monthOf,
   nextCheckAt,
@@ -53,5 +54,21 @@ describe('watch rules', () => {
     expect(weatherInRange(new Date('2026-12-10T01:00Z'), S)).toBe(true);
     expect(weatherInRange(new Date('2026-12-09T23:00Z'), S)).toBe(false);
     expect(monthOf(new Date('2026-12-31T23:59:59Z'))).toBe('2026-12');
+  });
+
+  it('countryOfTimeZone', () => {
+    expect(countryOfTimeZone('Asia/Tokyo')).toBe('JP');
+    expect(countryOfTimeZone('Asia/Shanghai')).toBe('CN');
+    expect(countryOfTimeZone('Asia/Hong_Kong')).toBe('HK');
+    expect(countryOfTimeZone('Asia/Taipei')).toBe('TW');
+    expect(countryOfTimeZone('Asia/Seoul')).toBe('KR');
+    expect(countryOfTimeZone('Asia/Singapore')).toBe('SG');
+    expect(countryOfTimeZone('Australia/Sydney')).toBe('AU');
+    expect(countryOfTimeZone('Australia/Perth')).toBe('AU');
+    expect(countryOfTimeZone('Europe/London')).toBe('GB');
+    expect(countryOfTimeZone('America/New_York')).toBe('US');
+    expect(countryOfTimeZone('America/Los_Angeles')).toBe('US');
+    expect(countryOfTimeZone('Europe/Paris')).toBeNull();
+    expect(countryOfTimeZone('UTC')).toBeNull();
   });
 });
