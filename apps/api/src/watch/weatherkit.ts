@@ -51,14 +51,15 @@ export class WeatherKit implements Weather {
     return this.jwt.token;
   }
 
-  async forecast(lat: number, lng: number, at: Date): Promise<Forecast | null> {
+  async forecast(lat: number, lng: number, at: Date, countryCode: string | null): Promise<Forecast | null> {
     const start = new Date(Math.floor(at.getTime() / HOUR) * HOUR);
     const end = new Date(start.getTime() + HOUR);
     const q = new URLSearchParams({
-      dataSets: 'forecastHourly,weatherAlerts',
+      dataSets: countryCode ? 'forecastHourly,weatherAlerts' : 'forecastHourly',
       hourlyStart: start.toISOString().replace('.000Z', 'Z'),
       hourlyEnd: end.toISOString().replace('.000Z', 'Z'),
     });
+    if (countryCode) q.set('countryCode', countryCode);
     const res = await fetch(`https://weatherkit.apple.com/api/v1/weather/zh/${lat}/${lng}?${q}`, {
       headers: { Authorization: `Bearer ${this.token()}` },
       signal: AbortSignal.timeout(8000),
@@ -79,7 +80,7 @@ export class WeatherKit implements Weather {
       precipitationChance: hour.precipitationChance,
       conditionCode: hour.conditionCode,
       attributionUrl: ATTRIBUTION_URL,
-      alerts: (body.weatherAlerts?.alerts ?? []).map((a) => ({
+      alerts: (countryCode ? (body.weatherAlerts?.alerts ?? []) : []).map((a) => ({
         id: a.id,
         summary: a.description,
         detailsUrl: a.detailsUrl,

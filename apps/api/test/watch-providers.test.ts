@@ -66,7 +66,7 @@ describe('WeatherKit', () => {
   it('picks the hour containing `at`, maps alerts, and caches the JWT', async () => {
     const f = stubFetch(fixture('weatherkit.json'));
     const wk = new WeatherKit(creds, () => new Date('2026-07-17T00:00:00Z'));
-    const fc = await wk.forecast(35.01, 135.77, at);
+    const fc = await wk.forecast(35.01, 135.77, at, 'JP');
     expect(fc).toEqual({
       at: '2026-07-17T02:00:00Z',
       temperatureC: 28.4,
@@ -85,17 +85,29 @@ describe('WeatherKit', () => {
     });
     const url = (f.mock.calls[0] as unknown as [string])[0];
     expect(url).toContain('/api/v1/weather/zh/35.01/135.77?');
+    expect(decodeURIComponent(url)).toContain('countryCode=JP');
+    expect(decodeURIComponent(url)).toContain('weatherAlerts');
     expect(decodeURIComponent(url)).toContain('hourlyStart=2026-07-17T02:00:00Z');
     expect(decodeURIComponent(url)).toContain('hourlyEnd=2026-07-17T03:00:00Z');
-    await wk.forecast(35.01, 135.77, at);
+    await wk.forecast(35.01, 135.77, at, 'JP');
     const auth = (i: number) => ((f.mock.calls[i] as unknown as [string, RequestInit])[1].headers as Record<string, string>).Authorization;
     expect(auth(1)).toBe(auth(0));
+  });
+
+  it('omits alerts and countryCode when the country is unknown', async () => {
+    const f = stubFetch(fixture('weatherkit.json'));
+    const fc = await new WeatherKit(creds).forecast(35.01, 135.77, at, null);
+    const url = decodeURIComponent((f.mock.calls[0] as unknown as [string])[0]);
+    expect(url).not.toContain('countryCode');
+    expect(url).not.toContain('weatherAlerts');
+    expect(fc?.alerts).toEqual([]);
+    expect(fc?.conditionCode).toBe('Rain');
   });
 
   it('returns null when no hour covers `at`', async () => {
     stubFetch(fixture('weatherkit.json'));
     const wk = new WeatherKit(creds);
-    expect(await wk.forecast(35.01, 135.77, new Date('2026-07-17T09:00:00Z'))).toBeNull();
+    expect(await wk.forecast(35.01, 135.77, new Date('2026-07-17T09:00:00Z'), 'JP')).toBeNull();
   });
 });
 
