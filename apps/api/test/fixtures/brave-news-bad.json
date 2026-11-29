@@ -1,0 +1,8 @@
+{
+  "type": "news",
+  "results": [
+    { "url": "https://osaka.example.jp/n/1", "title": "大阪城公園 夜間閉園" },
+    { "url": "not a url", "title": "壊れたURL" },
+    { "title": "URLなし", "description": "x", "meta_url": { "hostname": "x.example" } }
+  ]
+}

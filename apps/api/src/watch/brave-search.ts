@@ -3,8 +3,8 @@ import type { SearchHit, Searcher } from './search.ts';
 const ENDPOINT = 'https://api.search.brave.com/res/v1/news/search';
 
 interface BraveResult {
-  url: string;
-  title: string;
+  url?: string;
+  title?: string;
   description?: string;
   page_age?: string;
   meta_url?: { hostname?: string };
@@ -22,12 +22,23 @@ export class BraveSearcher implements Searcher {
     });
     if (!res.ok) throw new Error(`Brave search failed: ${res.status}`);
     const body = (await res.json()) as { results?: BraveResult[] };
-    return (body.results ?? []).slice(0, 10).map((r) => ({
-      url: r.url,
-      title: r.title,
-      snippet: r.description ?? '',
-      source: r.meta_url?.hostname ?? new URL(r.url).hostname,
-      publishedAt: r.page_age ?? null,
-    }));
+    // One malformed result (no url, unparseable url) is dropped, never fails the paid search.
+    return (body.results ?? []).slice(0, 10).flatMap((r) => {
+      try {
+        const url = r.url ?? '';
+        const host = new URL(url).hostname;
+        return [
+          {
+            url,
+            title: r.title ?? '',
+            snippet: r.description ?? '',
+            source: r.meta_url?.hostname || host,
+            publishedAt: r.page_age ?? null,
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
   }
 }

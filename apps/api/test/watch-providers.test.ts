@@ -39,6 +39,20 @@ describe('BraveSearcher', () => {
     expect(url).toContain('freshness=pd');
     expect((init.headers as Record<string, string>)['X-Subscription-Token']).toBe('k');
   });
+
+  it('drops a malformed hit instead of failing the whole search', async () => {
+    stubFetch(fixture('brave-news-bad.json'));
+    const hits = await new BraveSearcher('k').search('大阪', 'pd');
+    expect(hits).toEqual([
+      {
+        url: 'https://osaka.example.jp/n/1',
+        title: '大阪城公園 夜間閉園',
+        snippet: '',
+        source: 'osaka.example.jp',
+        publishedAt: null,
+      },
+    ]);
+  });
 });
 
 describe('WeatherKit', () => {
@@ -136,5 +150,7 @@ describe('VertexSummarizer', () => {
       { index: 1, summary: 'b' },
       { index: 0, summary: 'a' },
     ]);
+    const [req] = generateContent.mock.calls[0] as unknown as [{ config: { abortSignal?: AbortSignal } }];
+    expect(req.config.abortSignal).toBeInstanceOf(AbortSignal);
   });
 });

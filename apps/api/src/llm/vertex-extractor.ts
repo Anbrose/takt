@@ -28,6 +28,8 @@ export class VertexExtractor implements Extractor {
       contents: renderTranscript(input.lines, input.speakers),
       config: {
         systemInstruction: SYSTEM_PROMPT,
+        // Never hang a request; a chunk's structured output can take a while, so longer than the watch summariser.
+        abortSignal: AbortSignal.timeout(60_000),
         temperature: 0,
         responseMimeType: 'application/json',
         responseJsonSchema: z.toJSONSchema(DraftSchema, { target: 'draft-7' }),

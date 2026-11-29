@@ -25,6 +25,28 @@ export function nextCheckAt(
   return new Date(Math.min(now.getTime() + interval, startsAt.getTime()));
 }
 
+/** The lead window has opened (now >= startsAt - lead). Says nothing about startsAt having passed. */
+export function isWindowOpen(now: Date, startsAt: Date, lead: WatchLead): boolean {
+  return now.getTime() >= startsAt.getTime() - LEAD_MS[lead];
+}
+
+/**
+ * next_check_at after an edit, given the stored one: never postpones a check already scheduled inside
+ * the window. Outside the window (or with nothing left to watch) it is simply the computed value, so a
+ * check never runs before the window opens.
+ */
+export function keepEarlier(
+  now: Date,
+  startsAt: Date | null,
+  lead: WatchLead,
+  completed: boolean,
+  existing: Date | null,
+): Date | null {
+  const computed = nextCheckAt(now, startsAt, lead, completed);
+  if (computed === null || existing === null || !isWindowOpen(now, startsAt!, lead)) return computed;
+  return existing < computed ? existing : computed;
+}
+
 /** Places of the task then its descendants (depth-first, position order), plus weather when any. */
 export function presetKeywords(task: Loaded): string[] {
   const out: string[] = [];

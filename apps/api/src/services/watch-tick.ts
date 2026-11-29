@@ -27,6 +27,8 @@ export interface TickDeps extends WatchProviderSet {
   now: Date;
   /** Tasks actually checked per tick (default 20). */
   maxTasks?: number;
+  /** Wall-clock budget: no new task is started after this many ms (default 45 000, under the 60 s scheduler deadline). */
+  deadlineMs?: number;
   /** Provider failures; defaults to console.error. */
   log?: (msg: string, err: unknown) => void;
 }
@@ -94,6 +96,7 @@ function localTime(d: Date, timeZone: string): string {
 export async function runTick(deps: TickDeps): Promise<{ checked: number; skipped: number }> {
   const { db, limits, now } = deps;
   const maxTasks = deps.maxTasks ?? 20;
+  const deadline = performance.now() + (deps.deadlineMs ?? 45_000);
   const log = deps.log ?? ((msg: string, err: unknown) => console.error(msg, err));
   const month = monthOf(now);
 
@@ -122,7 +125,7 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
   let checked = 0;
   let skipped = 0;
   for (const row of due) {
-    if (checked >= maxTasks) break;
+    if (checked >= maxTasks || performance.now() >= deadline) break;
     const w = { ...row, startsAt: row.startsAt! };
     try {
       let tree = trees.get(w.projectId);
@@ -276,22 +279,24 @@ async function checkTask(
   }
   // Count the paid call even if storing its items fails.
   try {
-    const seen = new Set<number>();
-    const rows = out.flatMap(({ index, summary }) => {
-      const h = Number.isInteger(index) && !seen.has(index) ? fresh[index] : undefined;
-      if (!h) return [];
-      seen.add(index);
-      return [
-        {
-          taskId: w.taskId,
-          keyword: h.keyword,
-          summary,
-          url: h.url,
-          source: h.source,
-          publishedAt: parseDate(h.publishedAt),
-          foundAt: now,
-        },
-      ];
+    const summaries = new Map<number, string>();
+    for (const { index, summary } of out) {
+      if (Number.isInteger(index) && index >= 0 && index < fresh.length && !summaries.has(index))
+        summaries.set(index, summary.trim());
+    }
+    // Hits the summariser dropped (or summarised to nothing) are stored hidden so they are never re-sent.
+    const rows = fresh.map((h, index) => {
+      const summary = summaries.get(index) ?? '';
+      return {
+        taskId: w.taskId,
+        keyword: h.keyword,
+        summary,
+        url: h.url,
+        source: h.source,
+        publishedAt: parseDate(h.publishedAt),
+        foundAt: now,
+        hidden: summary === '',
+      };
     });
     if (rows.length > 0) await db.insert(watchItems).values(rows).onConflictDoNothing();
   } finally {

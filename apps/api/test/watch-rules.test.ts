@@ -4,6 +4,8 @@ import type { Loaded } from '../src/services/tree.ts';
 import {
   cacheKey,
   countryOfTimeZone,
+  isWindowOpen,
+  keepEarlier,
   LEAD_MS,
   monthOf,
   nextCheckAt,
@@ -41,6 +43,24 @@ describe('watch rules', () => {
     expect(nextCheckAt(S, S, '1d', false)).toBeNull();
     expect(nextCheckAt(new Date('2026-12-19T12:00Z'), null, '1d', false)).toBeNull();
     expect(nextCheckAt(new Date('2026-12-19T12:00Z'), S, '1d', true)).toBeNull();
+  });
+
+  it('isWindowOpen and keepEarlier', () => {
+    const inWindow = new Date('2026-12-17T00:00Z');
+    expect(isWindowOpen(inWindow, S, '1m')).toBe(true);
+    expect(isWindowOpen(inWindow, S, '1d')).toBe(false);
+    expect(isWindowOpen(new Date('2026-12-19T01:00Z'), S, '1d')).toBe(true);
+    const soon = new Date('2026-12-17T00:05Z');
+    const late = new Date('2026-12-18T00:00Z');
+    // Inside the window: the earlier of stored and computed (17T06:00).
+    expect(keepEarlier(inWindow, S, '1m', false, soon)).toEqual(soon);
+    expect(keepEarlier(inWindow, S, '1m', false, late)).toEqual(new Date('2026-12-17T06:00Z'));
+    expect(keepEarlier(inWindow, S, '1m', false, null)).toEqual(new Date('2026-12-17T06:00Z'));
+    // Outside the window: the window's opening, never an earlier stored check.
+    expect(keepEarlier(inWindow, S, '1d', false, soon)).toEqual(new Date('2026-12-19T01:00Z'));
+    // Nothing left to watch: null wins.
+    expect(keepEarlier(inWindow, S, '1m', true, soon)).toBeNull();
+    expect(keepEarlier(inWindow, null, '1m', false, soon)).toBeNull();
   });
 
   it('presetKeywords', () => {

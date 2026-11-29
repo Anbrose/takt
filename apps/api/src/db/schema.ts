@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { SearchHit } from '../watch/search.ts';
 import {
+  boolean,
   check,
   date,
   doublePrecision,
@@ -196,6 +197,8 @@ export const watchItems = pgTable(
     source: text().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     foundAt: timestamp('found_at', { withTimezone: true }).notNull(),
+    /** A hit the summariser dropped (or summarised to nothing): kept so it is never re-sent, never shown or counted. */
+    hidden: boolean().notNull().default(false),
   },
   (t) => [
     uniqueIndex('watch_items_task_url').on(t.taskId, t.url),

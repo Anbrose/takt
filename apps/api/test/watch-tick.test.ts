@@ -71,6 +71,14 @@ const due = (key: string, at: Date = NOW) =>
 const watchRow = async (key: string) =>
   (await handle.db.select().from(taskWatches).where(eq(taskWatches.taskId, id(key))))[0]!;
 const itemsOf = (key: string) => handle.db.select().from(watchItems).where(eq(watchItems.taskId, id(key)));
+/** Marks every item found at NOW as unseen. */
+const unseen = (key: string) =>
+  handle.db
+    .update(taskWatches)
+    .set({ lastViewedAt: new Date(NOW.getTime() - DAY) })
+    .where(eq(taskWatches.taskId, id(key)));
+const usjRow = async () =>
+  (await call('GET', `/tasks/${id('osaka')}/children`)).body.children.find((c: { id: string }) => c.id === id('usj'));
 const usage = async () => (await handle.db.select().from(watchUsage))[0];
 
 function providers(hits: SearchHit[] | Error = [hit(1), hit(2)], result?: { index: number; summary: string }[]) {
@@ -154,7 +162,69 @@ describe('runTick', () => {
     ]);
     await tick(p);
     const items = await itemsOf('usj');
-    expect(items.map((i) => [i.url, i.summary])).toEqual([['https://news.test/2', '第二条']]);
+    expect(items.filter((i) => !i.hidden).map((i) => [i.url, i.summary])).toEqual([['https://news.test/2', '第二条']]);
+  });
+
+  it('keeps dropped and empty summaries as hidden rows so they are never re-sent or shown', async () => {
+    await watch('usj', ['大阪']);
+    const p = providers([hit(1), hit(2), hit(3)], [
+      { index: 1, summary: '第二条' },
+      { index: 2, summary: '  ' },
+    ]);
+    await tick(p);
+    const rows = await itemsOf('usj');
+    expect(rows.map((i) => [i.url, i.summary, i.hidden]).sort()).toEqual([
+      ['https://news.test/1', '', true],
+      ['https://news.test/2', '第二条', false],
+      ['https://news.test/3', '', true],
+    ]);
+
+    // Cache expired, same hits: nothing is new, so no LLM call.
+    const later = new Date(NOW.getTime() + 61 * MIN);
+    await due('usj', later);
+    await tick(p, { now: later });
+    expect(p.searcher.calls).toHaveLength(2);
+    expect(p.summarizer.calls).toHaveLength(1);
+    expect(await usage()).toMatchObject({ searches: 2, llmCalls: 1 });
+
+    // Hidden rows are left out of the view, the badge, watchBelow and watchNews.
+    await unseen('usj');
+    const view = (await call('GET', `/tasks/${id('usj')}/watch`)).body;
+    expect(view.watch.items.map((i: { url: string }) => i.url)).toEqual(['https://news.test/2']);
+    expect((await usjRow()).watch).toMatchObject({ newCount: 1 });
+  });
+
+  it('hidden-only items raise no badge, watchBelow or watchNews', async () => {
+    await watch('usj', ['大阪']);
+    await tick(providers([hit(1)], []));
+    expect((await itemsOf('usj')).map((i) => i.hidden)).toEqual([true]);
+    await unseen('usj');
+    expect((await usjRow()).watch).toMatchObject({ newCount: 0 });
+    const project = (await call('GET', '/projects')).body.projects[0];
+    expect(project.watchNews).toBe(false);
+    const osaka = (await call('GET', `/tasks/${project.rootTaskId}/children`)).body.children.find(
+      (c: { id: string }) => c.id === id('osaka'),
+    );
+    expect(osaka.watchBelow).toBe(false);
+    expect((await call('GET', `/tasks/${id('usj')}/watch`)).body.watch.items).toEqual([]);
+  });
+
+  it('stops taking new tasks once the tick deadline has passed', async () => {
+    await watch('usj', ['大阪'], 3 * DAY, new Date(NOW.getTime() - MIN));
+    await watch('castle', ['城']);
+    const slow = new FakeSearcher([hit(1)]);
+    const search = slow.search.bind(slow);
+    slow.search = async (q, f) => {
+      await new Promise((r) => setTimeout(r, 40));
+      return search(q, f);
+    };
+    const p = { ...providers(), searcher: slow };
+    expect(await runTick({ db: handle.db, ...p, limits: LIMITS, now: NOW, deadlineMs: 20 })).toEqual({
+      checked: 1,
+      skipped: 0,
+    });
+    expect(slow.calls.map((c) => c.query)).toEqual(['大阪']);
+    expect((await watchRow('castle')).nextCheckAt).toEqual(NOW);
   });
 
   it('dedupes urls across keywords and drops malformed ones', async () => {

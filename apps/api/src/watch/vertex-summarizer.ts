@@ -9,6 +9,8 @@ import {
   type Summarizer,
 } from './summarizer.ts';
 
+const TIMEOUT_MS = 15_000;
+
 /** Gemini Flash-Lite on Vertex AI. */
 export class VertexSummarizer implements Summarizer {
   private readonly ai: GoogleGenAI;
@@ -26,6 +28,8 @@ export class VertexSummarizer implements Summarizer {
       contents: renderSummaryInput(input),
       config: {
         systemInstruction: SUMMARY_PROMPT,
+        // A hung call would hold the tick lock; give up and let the next tick retry.
+        abortSignal: AbortSignal.timeout(TIMEOUT_MS),
         temperature: 0,
         responseMimeType: 'application/json',
         responseJsonSchema: z.toJSONSchema(SummarySchema, { target: 'draft-7' }),

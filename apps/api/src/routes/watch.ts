@@ -5,7 +5,7 @@ import type { Db } from '../db/client.ts';
 import { projects, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
 import { loadTask, loadTree } from '../services/tree.ts';
-import { nextCheckAt } from '../services/watch-rules.ts';
+import { isWindowOpen, keepEarlier, nextCheckAt } from '../services/watch-rules.ts';
 import type { WatchAppCtx } from '../services/watch-tick.ts';
 import { watchView } from '../services/watch-view.ts';
 
@@ -28,6 +28,28 @@ async function activeOthers(db: Db, owner: string, taskId: string, now: Date): P
   return n;
 }
 
+/**
+ * next_check_at after a PUT. Inside the window, a new or never-checked watch, or one whose lead or
+ * keywords changed, is due now; otherwise a save never postpones a check already scheduled (keepEarlier).
+ */
+function putNextCheck(
+  now: Date,
+  startsAt: Date,
+  lead: (typeof taskWatches.$inferSelect)['lead'],
+  keywords: string[],
+  completed: boolean,
+  existing: typeof taskWatches.$inferSelect | undefined,
+): Date | null {
+  if (nextCheckAt(now, startsAt, lead, completed) === null) return null;
+  const changed =
+    !existing ||
+    existing.lastCheckedAt === null ||
+    existing.lead !== lead ||
+    existing.keywords.join('\u0000') !== keywords.join('\u0000');
+  if (changed && isWindowOpen(now, startsAt, lead)) return now;
+  return keepEarlier(now, startsAt, lead, completed, existing?.nextCheckAt ?? null);
+}
+
 export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchAppCtx) {
   const view = (owner: string, taskId: string) => watchView(db, owner, taskId, now(), limits);
 
@@ -36,14 +58,18 @@ export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, {
   route(app, owner, routes.putWatch, async ({ owner, params, body }) => {
     const { task } = await loadTask(db, owner, params.taskId);
     if (task.parent === null) throw new HttpError(409, 'root_task', 'The project root cannot be watched');
-    if (!task.row.startsAt) throw new HttpError(409, 'no_starts_at', 'Set a start time before watching');
+    const t = now();
+    // A start in the past gives nothing to watch: same signal as no start.
+    if (!task.row.startsAt || task.row.startsAt <= t)
+      throw new HttpError(409, 'no_starts_at', 'Set a future start time before watching');
     const keywords = [...new Set(body.keywords)];
-    const next = nextCheckAt(now(), task.row.startsAt, body.lead, task.node.completed);
+    const [existing] = await db.select().from(taskWatches).where(eq(taskWatches.taskId, task.row.id));
+    const next = putNextCheck(t, task.row.startsAt, body.lead, keywords, task.node.completed, existing);
     await db.transaction(async (tx) => {
       // Serialize enables per owner so two concurrent PUTs cannot both slip under the cap.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'watch:' + owner}))`);
       // Only active watches count (an inactive one costs nothing), and only an active one is capped.
-      if (next !== null && (await activeOthers(tx, owner, task.row.id, now())) >= limits.maxActive)
+      if (next !== null && (await activeOthers(tx, owner, task.row.id, t)) >= limits.maxActive)
         throw new HttpError(409, 'watch_limit', `At most ${limits.maxActive} active watches at once`);
       await tx
         .insert(taskWatches)

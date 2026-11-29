@@ -4,7 +4,7 @@ import type { WatchBadge, WatchView } from '@takt/contract';
 import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { projects, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
-import { monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
+import { isWindowOpen, keepEarlier, monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
 import { loadTask, loadTree, type ProjectTree } from './tree.ts';
 
 export interface WatchLimits {
@@ -67,7 +67,7 @@ async function refreshTree(db: Db, tree: ProjectTree, now: Date, taskIds: string
   for (const w of rows) {
     const l = tree.byId.get(w.taskId);
     if (!l) continue;
-    const next = nextCheckAt(now, l.row.startsAt, w.lead, l.node.completed);
+    const next = keepEarlier(now, l.row.startsAt, w.lead, l.node.completed, w.nextCheckAt);
     if ((next?.getTime() ?? null) !== (w.nextCheckAt?.getTime() ?? null)) {
       await db.update(taskWatches).set({ nextCheckAt: next }).where(eq(taskWatches.taskId, w.taskId));
     }
@@ -87,7 +87,7 @@ export async function badgesFor(
     .select({
       taskId: taskWatches.taskId,
       owner: projects.ownerId,
-      newCount: sql<number>`(select count(*)::int from ${watchItems} where ${watchItems.taskId} = ${taskWatches.taskId} and ${watchItems.foundAt} > ${taskWatches.lastViewedAt})`,
+      newCount: sql<number>`(select count(*)::int from ${watchItems} where ${watchItems.taskId} = ${taskWatches.taskId} and not ${watchItems.hidden} and ${watchItems.foundAt} > ${taskWatches.lastViewedAt})`,
     })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
@@ -109,7 +109,13 @@ export async function projectsWithNews(db: Db, owner: string): Promise<Set<strin
     .innerJoin(taskWatches, eq(taskWatches.taskId, watchItems.taskId))
     .innerJoin(tasks, eq(tasks.id, watchItems.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(eq(projects.ownerId, owner), gt(watchItems.foundAt, taskWatches.lastViewedAt)));
+    .where(
+      and(
+        eq(projects.ownerId, owner),
+        eq(watchItems.hidden, false),
+        gt(watchItems.foundAt, taskWatches.lastViewedAt),
+      ),
+    );
   return new Set(rows.map((r) => r.projectId));
 }
 
@@ -128,13 +134,16 @@ export async function watchView(
   const items = await db
     .select()
     .from(watchItems)
-    .where(eq(watchItems.taskId, taskId))
+    .where(and(eq(watchItems.taskId, taskId), eq(watchItems.hidden, false)))
     .orderBy(desc(watchItems.foundAt), desc(watchItems.id));
   return {
     watch: {
       lead: w.lead,
       keywords: w.keywords,
-      active: nextCheckAt(now, task.row.startsAt, w.lead, task.node.completed) !== null,
+      active:
+        nextCheckAt(now, task.row.startsAt, w.lead, task.node.completed) !== null &&
+        isWindowOpen(now, task.row.startsAt!, w.lead) &&
+        w.nextCheckAt !== null,
       paused: await isPaused(db, owner, now, limits),
       nextCheckAt: w.nextCheckAt?.toISOString() ?? null,
       lastCheckedAt: w.lastCheckedAt?.toISOString() ?? null,

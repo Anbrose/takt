@@ -24,7 +24,8 @@ CREATE TABLE "watch_items" (
 	"url" text NOT NULL,
 	"source" text NOT NULL,
 	"published_at" timestamp with time zone,
-	"found_at" timestamp with time zone NOT NULL
+	"found_at" timestamp with time zone NOT NULL,
+	"hidden" boolean DEFAULT false NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "watch_usage" (

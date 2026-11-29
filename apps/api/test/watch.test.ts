@@ -107,6 +107,12 @@ describe('watch routes', () => {
       body: { error: 'no_starts_at' },
     });
     expect((await put(project.rootTaskId, { lead: '1d', keywords: [] })).body.error).toBe('root_task');
+    // A start in the past is as good as none.
+    await startAt(usj, new Date(NOW.getTime() - 60_000));
+    expect(await put(usj, { lead: '1d', keywords: ['a'] })).toMatchObject({
+      status: 409,
+      body: { error: 'no_starts_at' },
+    });
     await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
     const eleven = Array.from({ length: 11 }, (_, i) => `k${i}`);
     expect((await put(usj, { lead: '1d', keywords: eleven })).status).toBe(400);
@@ -124,7 +130,8 @@ describe('watch routes', () => {
     const on = await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['大阪'] });
     expect(on.body.watch).toMatchObject({
       lead: '1d',
-      active: true,
+      // The 1d window has not opened yet.
+      active: false,
       paused: false,
       nextCheckAt: new Date(starts.getTime() - DAY).toISOString(),
       lastCheckedAt: null,
@@ -140,6 +147,9 @@ describe('watch routes', () => {
       keywords: ['大阪'],
     });
     await startAt(usj, starts);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: expect.any(String) });
+    // Inside the window: active.
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
     expect((await watchOf(usj)).watch).toMatchObject({ active: true });
 
     await call('POST', `/tasks/${usj}/complete`);
@@ -151,10 +161,70 @@ describe('watch routes', () => {
     expect((await watchOf(usj)).watch).toMatchObject({ active: true });
   });
 
+  it('checks right away when a watch starts inside its window, and saves never postpone a check', async () => {
+    const usj = id('usj');
+    const starts = new Date(NOW.getTime() + 3 * DAY);
+    await startAt(usj, starts);
+    const next = async () => (await watchOf(usj)).watch.nextCheckAt;
+    const put = (lead: string, keywords: string[]) => call('PUT', `/tasks/${usj}/watch`, { lead, keywords });
+
+    // New watch inside the window: due now.
+    await put('1m', ['大阪']);
+    expect(await next()).toBe(NOW.toISOString());
+
+    // After a check (lastCheckedAt set), an unchanged save keeps the earlier of existing and computed.
+    const soon = new Date(NOW.getTime() + 60_000);
+    await handle.db
+      .update(taskWatches)
+      .set({ lastCheckedAt: NOW, nextCheckAt: soon })
+      .where(eq(taskWatches.taskId, usj));
+    await put('1m', ['大阪']);
+    expect(await next()).toBe(soon.toISOString());
+    const later = new Date(NOW.getTime() + 2 * DAY);
+    await handle.db.update(taskWatches).set({ nextCheckAt: later }).where(eq(taskWatches.taskId, usj));
+    await put('1m', ['大阪']);
+    expect(await next()).toBe(new Date(NOW.getTime() + 6 * 3_600_000).toISOString());
+
+    // Changed keywords inside the window: due now.
+    await handle.db.update(taskWatches).set({ nextCheckAt: soon }).where(eq(taskWatches.taskId, usj));
+    await put('1m', ['大阪', 'USJ']);
+    expect(await next()).toBe(NOW.toISOString());
+
+    // Never checked yet: due now even when unchanged.
+    await handle.db
+      .update(taskWatches)
+      .set({ lastCheckedAt: null, nextCheckAt: soon })
+      .where(eq(taskWatches.taskId, usj));
+    await put('1m', ['大阪', 'USJ']);
+    expect(await next()).toBe(NOW.toISOString());
+
+    // Window not open (1h lead, 3 days out): the window's opening.
+    await put('1h', ['大阪', 'USJ']);
+    expect(await next()).toBe(new Date(starts.getTime() - 3_600_000).toISOString());
+  });
+
+  it('a task edit keeps an earlier scheduled check', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 3 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
+    // Due now; moving the start later must not push the pending check back.
+    expect((await watchOf(usj)).watch.nextCheckAt).toBe(NOW.toISOString());
+    await startAt(usj, new Date(NOW.getTime() + 5 * DAY));
+    expect((await watchOf(usj)).watch.nextCheckAt).toBe(NOW.toISOString());
+    // A start moved earlier pulls a later check in.
+    const late = new Date(NOW.getTime() + 4 * DAY);
+    await handle.db.update(taskWatches).set({ nextCheckAt: late }).where(eq(taskWatches.taskId, usj));
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    expect((await watchOf(usj)).watch.nextCheckAt).toBe(new Date(NOW.getTime() + 6 * 3_600_000).toISOString());
+    // Clearing the start stops the watch.
+    await startAt(usj, null);
+    expect((await watchOf(usj)).watch.nextCheckAt).toBeNull();
+  });
+
   it('re-derives completion when the tree changes', async () => {
     const usj = id('usj');
     await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
-    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: [] });
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: [] });
     await call('POST', `/tasks/${usj}/complete`);
     expect((await watchOf(usj)).watch.nextCheckAt).toBeNull();
     const child = await call('POST', `/tasks/${usj}/children`, { name: '排队' });
@@ -182,7 +252,9 @@ describe('watch routes', () => {
     await startAt(id('usj'), new Date(NOW.getTime() - DAY));
     expect((await call('PUT', `/tasks/${id('castle')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
     await startAt(id('dotonbori'), new Date(NOW.getTime() - DAY));
-    expect((await call('PUT', `/tasks/${id('dotonbori')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+    expect((await call('PUT', `/tasks/${id('dotonbori')}/watch`, { lead: '1d', keywords: [] })).body.error).toBe(
+      'no_starts_at',
+    );
     await startAt(id('kaiyukan'), starts);
     expect((await call('PUT', `/tasks/${id('kaiyukan')}/watch`, { lead: '1d', keywords: [] })).status).toBe(409);
     await call('POST', `/tasks/${id('castle')}/complete`);
