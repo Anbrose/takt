@@ -56,6 +56,41 @@ function nullables(node: unknown): unknown {
   return out;
 }
 
+/** Component ids reachable through `$ref`s from `roots`. */
+function reachable(components: Record<string, unknown>, roots: string[]): Set<string> {
+  const seen = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    for (const [k, v] of Object.entries(node as Json)) {
+      if (k === '$ref' && typeof v === 'string') {
+        const id = v.replace('#/components/schemas/', '');
+        if (!seen.has(id)) {
+          seen.add(id);
+          visit(components[id]);
+        }
+      } else visit(v);
+    }
+  };
+  for (const id of roots) {
+    seen.add(id);
+    visit(components[id]);
+  }
+  return seen;
+}
+
+/** Drops every `additionalProperties: false` in a schema. */
+function open(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(open);
+  if (!node || typeof node !== 'object') return node;
+  const out: Json = {};
+  for (const [k, v] of Object.entries(node as Json)) {
+    if (k === 'additionalProperties' && v === false) continue;
+    out[k] = open(v);
+  }
+  return out;
+}
+
 function parameters(where: 'path' | 'query', obj: z.ZodObject | undefined) {
   if (!obj) return [];
   return Object.entries(obj.shape).map(([name, field]) => {
@@ -108,6 +143,11 @@ export function buildOpenApi() {
   for (const r of Object.values(routes) as RouteDef[]) {
     (paths[r.path] ??= {})[r.method.toLowerCase()] = operation(r);
   }
+  // Responses stay open: an installed client must decode a response that gained a key.
+  // Requests stay strict (the server validates them with zod either way).
+  const responseIds = ['ApiError', ...(Object.values(routes) as RouteDef[]).map((r) => idOf(r.response))];
+  for (const id of reachable(components, responseIds))
+    components[id] = open(components[id]) as Record<string, unknown>;
   return {
     openapi: '3.1.0',
     info: { title: 'TAKT API', version: '0.1.0' },

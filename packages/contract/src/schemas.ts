@@ -67,7 +67,7 @@ export const TaskWatch = z
   .object({
     lead: WatchLead,
     keywords: z.array(z.string()),
-    /** Inside the lead window and checking. */
+    /** The lead window is open (now >= startsAt - lead, before startsAt, task not done) and a check is scheduled. */
     active: z.boolean(),
     /** Monthly search budget is spent. */
     paused: z.boolean(),
@@ -104,10 +104,10 @@ export const TaskSummary = z
     cost: Money.nullable(),
     /** Fixed start instant (UTC); null = follows the previous task. */
     startsAt: StartsAt.nullable(),
-    /** Watch badge; null = not watched. */
-    watch: WatchBadge.nullable(),
-    /** Some descendant has unseen watch news. */
-    watchBelow: z.boolean(),
+    /** Watch badge; null = not watched. Optional for older servers; the server always sends it. */
+    watch: WatchBadge.nullable().optional(),
+    /** Some descendant has unseen watch news. Optional for older servers; the server always sends it. */
+    watchBelow: z.boolean().optional(),
   })
   .meta({
     id: 'TaskSummary',
@@ -130,8 +130,8 @@ export const Project = z
     currency: CurrencyCode,
     timeZone: z.string(),
     createdAt: z.iso.datetime(),
-    /** Some task in the project has unseen watch news. */
-    watchNews: z.boolean(),
+    /** Some task in the project has unseen watch news. Optional for older servers; the server always sends it. */
+    watchNews: z.boolean().optional(),
   })
   .meta({
     id: 'Project',

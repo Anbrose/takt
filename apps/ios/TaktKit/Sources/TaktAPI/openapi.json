@@ -1778,8 +1778,7 @@
         "required": [
           "error",
           "message"
-        ],
-        "additionalProperties": false
+        ]
       },
       "AudioUrls": {
         "type": "object",
@@ -1814,15 +1813,13 @@
                 "durationMs",
                 "url",
                 "expiresAt"
-              ],
-              "additionalProperties": false
+              ]
             }
           }
         },
         "required": [
           "segments"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Chain": {
         "type": "object",
@@ -1850,8 +1847,7 @@
           "id",
           "name",
           "steps"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ChainStep": {
         "type": "object",
@@ -1882,8 +1878,7 @@
           "name",
           "place",
           "quote"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CompleteSegment": {
         "type": "object",
@@ -2037,8 +2032,7 @@
         "required": [
           "id",
           "name"
-        ],
-        "additionalProperties": false
+        ]
       },
       "DeletedNote": {
         "type": "object",
@@ -2051,8 +2045,7 @@
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false
+        ]
       },
       "DeletedProject": {
         "type": "object",
@@ -2065,8 +2058,7 @@
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Extraction": {
         "type": "object",
@@ -2088,7 +2080,6 @@
           "version",
           "chains"
         ],
-        "additionalProperties": false,
         "description": "The AI draft. version increases on every change; stale writes get 409."
       },
       "ImportedStep": {
@@ -2128,8 +2119,7 @@
           "taskId",
           "parentTaskId",
           "importedAt"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ImportNote": {
         "type": "object",
@@ -2210,8 +2200,7 @@
         "required": [
           "level",
           "note"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Leg": {
         "type": "object",
@@ -2241,8 +2230,7 @@
           "taskId",
           "kind",
           "km"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Level": {
         "type": "object",
@@ -2280,7 +2268,6 @@
           "version",
           "children"
         ],
-        "additionalProperties": false,
         "description": "One level of the task tree, children in execution order."
       },
       "LevelPlan": {
@@ -2356,8 +2343,7 @@
               "extraKm",
               "status",
               "optimizedOrder"
-            ],
-            "additionalProperties": false
+            ]
           },
           "prep": {
             "type": "object",
@@ -2383,8 +2369,7 @@
               "items",
               "remaining",
               "noPrepCount"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [
@@ -2395,7 +2380,6 @@
           "route",
           "prep"
         ],
-        "additionalProperties": false,
         "description": "Map + 准备清单 for one level and scope. Distances are straight-line until real routing lands; objective/travel are accepted but do not change results yet."
       },
       "Money": {
@@ -2414,7 +2398,6 @@
           "amount",
           "currency"
         ],
-        "additionalProperties": false,
         "description": "amount is a decimal string (no float rounding), at most 2 decimals."
       },
       "MoveResult": {
@@ -2431,7 +2414,6 @@
           "from",
           "to"
         ],
-        "additionalProperties": false,
         "description": "from and to are the same level when the parent is unchanged."
       },
       "MoveTask": {
@@ -2497,8 +2479,7 @@
                 "$ref": "#/components/schemas/Crumb"
               }
             },
-            "required": [],
-            "additionalProperties": false
+            "required": []
           },
           "prerequisites": {
             "type": "array",
@@ -2513,7 +2494,6 @@
           "stage",
           "prerequisites"
         ],
-        "additionalProperties": false,
         "description": "stage is set when the next step is in a different stage; prerequisites then include every entered stage’s own."
       },
       "Note": {
@@ -2595,8 +2575,7 @@
           "segments",
           "extraction",
           "imported"
-        ],
-        "additionalProperties": false
+        ]
       },
       "NoteList": {
         "type": "object",
@@ -2610,8 +2589,7 @@
         },
         "required": [
           "notes"
-        ],
-        "additionalProperties": false
+        ]
       },
       "NoteSegment": {
         "type": "object",
@@ -2634,8 +2612,7 @@
           "index",
           "durationMs",
           "uploaded"
-        ],
-        "additionalProperties": false
+        ]
       },
       "NoteSummary": {
         "type": "object",
@@ -2684,8 +2661,7 @@
           "hasTranscript",
           "chainCount",
           "importedCount"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Objective": {
         "type": "string",
@@ -2747,8 +2723,7 @@
           "action",
           "urgency",
           "done"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Project": {
         "type": "object",
@@ -2788,10 +2763,8 @@
           "rootTaskId",
           "currency",
           "timeZone",
-          "createdAt",
-          "watchNews"
+          "createdAt"
         ],
-        "additionalProperties": false,
         "description": "rootTaskId is the hidden top task whose children are the first level."
       },
       "ProjectList": {
@@ -2806,8 +2779,7 @@
         },
         "required": [
           "projects"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ProjectTree": {
         "type": "object",
@@ -2826,7 +2798,6 @@
           "project",
           "tasks"
         ],
-        "additionalProperties": false,
         "description": "Every task of a project (root included), parent-first then by position."
       },
       "PutWatch": {
@@ -2869,7 +2840,6 @@
           "startMs",
           "endMs"
         ],
-        "additionalProperties": false,
         "description": "The transcript span a step was drawn from."
       },
       "Rates": {
@@ -2898,7 +2868,6 @@
           "date",
           "rates"
         ],
-        "additionalProperties": false,
         "description": "Units of each currency per 1 unit of base; rates[base] = 1."
       },
       "ReorderLevel": {
@@ -2976,7 +2945,6 @@
           "later",
           "previousTaskId"
         ],
-        "additionalProperties": false,
         "description": "进行中: current = first incomplete leaf in plan order."
       },
       "RunStep": {
@@ -2996,8 +2964,7 @@
         "required": [
           "task",
           "path"
-        ],
-        "additionalProperties": false
+        ]
       },
       "RunTask": {
         "type": "object",
@@ -3047,8 +3014,7 @@
           "lat",
           "lng",
           "prerequisites"
-        ],
-        "additionalProperties": false
+        ]
       },
       "SearchResult": {
         "type": "object",
@@ -3070,8 +3036,7 @@
               "required": [
                 "id",
                 "name"
-              ],
-              "additionalProperties": false
+              ]
             }
           },
           "tasks": {
@@ -3111,8 +3076,7 @@
                 "projectId",
                 "parentTaskId",
                 "path"
-              ],
-              "additionalProperties": false
+              ]
             }
           },
           "notes": {
@@ -3155,8 +3119,7 @@
                 "lineIndex",
                 "startMs",
                 "text"
-              ],
-              "additionalProperties": false
+              ]
             }
           }
         },
@@ -3164,8 +3127,7 @@
           "projects",
           "tasks",
           "notes"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Speaker": {
         "type": "object",
@@ -3184,8 +3146,7 @@
         "required": [
           "id",
           "name"
-        ],
-        "additionalProperties": false
+        ]
       },
       "TaskPrerequisite": {
         "type": "object",
@@ -3206,8 +3167,7 @@
           "taskId",
           "taskName",
           "prerequisite"
-        ],
-        "additionalProperties": false
+        ]
       },
       "TaskSummary": {
         "type": "object",
@@ -3297,10 +3257,8 @@
           "prerequisites",
           "childCount",
           "durationMinutes",
-          "startsAt",
-          "watchBelow"
+          "startsAt"
         ],
-        "additionalProperties": false,
         "description": "One row of a level list. lat/lng null = 未定位. place + address identify the spot for map apps."
       },
       "TaskWatch": {
@@ -3355,8 +3313,7 @@
           "nextCheckAt",
           "lastCheckedAt",
           "items"
-        ],
-        "additionalProperties": false
+        ]
       },
       "TranscriptLine": {
         "type": "object",
@@ -3388,7 +3345,6 @@
           "text",
           "speaker"
         ],
-        "additionalProperties": false,
         "description": "speaker is a Speaker id, null = unlabelled."
       },
       "Travel": {
@@ -3501,11 +3457,9 @@
           "childCount",
           "durationMinutes",
           "startsAt",
-          "watchBelow",
           "parentId",
           "position"
         ],
-        "additionalProperties": false,
         "description": "A task with its place in the tree."
       },
       "UpdateExtraction": {
@@ -3668,7 +3622,6 @@
           "uploadUrl",
           "expiresAt"
         ],
-        "additionalProperties": false,
         "description": "Signed URL; the phone PUTs the audio straight to storage."
       },
       "Urgency": {
@@ -3695,8 +3648,7 @@
         "required": [
           "newCount",
           "paused"
-        ],
-        "additionalProperties": false
+        ]
       },
       "WatchItem": {
         "type": "object",
@@ -3745,8 +3697,7 @@
           "publishedAt",
           "foundAt",
           "isNew"
-        ],
-        "additionalProperties": false
+        ]
       },
       "WatchLead": {
         "type": "string",
@@ -3773,7 +3724,6 @@
         "required": [
           "presetKeywords"
         ],
-        "additionalProperties": false,
         "description": "watch null = not watching. presetKeywords are suggestions for this task."
       },
       "WatchWeather": {
@@ -3813,7 +3763,6 @@
           "conditionCode",
           "attributionUrl"
         ],
-        "additionalProperties": false,
         "description": "Forecast for the task location at its start time."
       }
     }
