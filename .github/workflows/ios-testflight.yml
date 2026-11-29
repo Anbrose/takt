@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    # Same Xcode as local dev. Xcode 26.6's concurrency runtime aborts swift test
+    # ("freed pointer was not the last allocation") after all tests pass.
+    runs-on: xcode-27
     timeout-minutes: 45
     defaults:
       run:
@@ -27,7 +29,7 @@ jobs:
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.2'
 
       - name: App Store Connect API key
         env:
