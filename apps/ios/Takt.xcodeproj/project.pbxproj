@@ -315,7 +315,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TAKT_API_URL = "";
+				TAKT_API_URL = "https://api.takt.pigdogie.com.au";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
