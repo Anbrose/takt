@@ -20,7 +20,7 @@ private func fixture(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) as
 private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) async throws
     -> (WatchModel, InMemoryBackend, String) {
     let (b, osaka) = try await fixture(startsAt: startsAt)
-    let m = WatchModel(backend: b, taskId: osaka)
+    let m = WatchModel(backend: b, taskId: osaka, startsAt: startsAt)
     await m.load()
     return (m, b, osaka)
 }
@@ -50,6 +50,19 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(m.error?.code == "no_starts_at")
         #expect(m.notice != nil)
         #expect(!m.canEnable)
+        // A rule error puts the draft back to what is saved (the presets).
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+    }
+
+    @Test func settingStartsAtUnlocksWithoutABackendCall() async throws {
+        let (m, b, _) = try await loaded(startsAt: nil)
+        let calls = await b.calls.count
+        #expect(!m.canEnable)
+        m.startsAt = Date().addingTimeInterval(86_400)
+        #expect(m.canEnable)
+        m.startsAt = nil
+        #expect(!m.canEnable)
+        #expect(await b.calls.count == calls)
     }
 
     @Test func saveStartsTheWatch() async throws {
@@ -63,7 +76,7 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(m.view?.watch?.active == true)
         #expect(try await b.watch(osaka).watch?.keywords == ["大阪府", "大阪城公园"])
         // A reload drafts what is saved, not the presets.
-        let again = WatchModel(backend: b, taskId: osaka)
+        let again = WatchModel(backend: b, taskId: osaka, startsAt: m.startsAt)
         await again.load()
         #expect(again.draftKeywords == ["大阪府", "大阪城公园"])
         #expect(again.draftLead == ._1h)
@@ -106,7 +119,22 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(parent.children.first { $0.id == osaka }?.watch?.newCount == 0)
     }
 
-    @Test func saveFailureRollsBackTheDraft() async throws {
+    @Test func ruleErrorRollsBackTheDraft() async throws {
+        let (m, b, _) = try await loaded()
+        m.draftLead = ._1m
+        await m.save()
+        m.draftLead = ._1h
+        m.addKeyword("环球影城")
+        await b.failNextCall(with: BackendError.api(status: 409, code: "watch_limit", message: "cap"), on: "putWatch")
+        await m.save()
+        #expect(m.notice == "已达上限")
+        #expect(m.error?.code == "watch_limit")
+        #expect(m.draftLead == ._1m)
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.view?.watch?.lead == ._1m)
+    }
+
+    @Test func serverOrTransportFailureKeepsTheDraft() async throws {
         let (m, b, _) = try await loaded()
         m.draftLead = ._1m
         await m.save()
@@ -114,10 +142,17 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         m.addKeyword("环球影城")
         await b.failNextCall(with: BackendError.unexpected(status: 500), on: "putWatch")
         await m.save()
-        #expect(m.notice != nil)
-        #expect(m.draftLead == ._1m)
-        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.notice == "保存失败")
+        #expect(m.draftLead == ._1h)
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气", "环球影城"])
         #expect(m.view?.watch?.lead == ._1m)
+        await b.failNextCall(with: URLError(.notConnectedToInternet), on: "putWatch")
+        await m.save()
+        #expect(m.notice == "保存失败")
+        #expect(m.draftKeywords.last == "环球影城")
+        // Retrying saves what the user typed.
+        await m.save()
+        #expect(m.view?.watch?.keywords.last == "环球影城")
     }
 
     @Test func disableStopsTheWatch() async throws {
@@ -133,7 +168,7 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
     @Test func loadFailureSurfaces() async throws {
         let (b, osaka) = try await fixture()
         await b.failNextCall(with: BackendError.unexpected(status: 500), on: "watch")
-        let m = WatchModel(backend: b, taskId: osaka)
+        let m = WatchModel(backend: b, taskId: osaka, startsAt: nil)
         await m.load()
         #expect(m.view == nil)
         #expect(m.notice != nil)
