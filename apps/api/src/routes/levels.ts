@@ -85,6 +85,8 @@ export async function insertTask(
     durationMinutes: row!.durationMinutes,
     cost: costOf(row!),
     startsAt: row!.startsAt?.toISOString() ?? null,
+    watch: null,
+    watchBelow: false,
   };
 }
 

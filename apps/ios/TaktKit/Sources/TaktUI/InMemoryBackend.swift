@@ -90,7 +90,7 @@ public actor InMemoryBackend: TaktBackend {
     public func createProject(name: String) async throws -> Project {
         try check("createProject")
         let root = add(parent: nil, name: name)
-        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date())
+        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date(), watchNews: false)
         projectList.insert(p, at: 0)
         return p
     }
@@ -490,7 +490,7 @@ public actor InMemoryBackend: TaktBackend {
             tasks.append(TreeTask(
                 id: s.id, name: s.name, short: s.short, place: s.place, address: s.address, lat: s.lat, lng: s.lng,
                 completed: s.completed, prerequisites: s.prerequisites, childCount: n.children.count,
-                durationMinutes: s.durationMinutes, cost: s.cost, startsAt: s.startsAt,
+                durationMinutes: s.durationMinutes, cost: s.cost, startsAt: s.startsAt, watch: s.watch, watchBelow: s.watchBelow,
                 parentId: n.parent, position: position
             ))
             for (i, c) in n.children.enumerated() { walk(c, position: i) }
@@ -573,7 +573,7 @@ public actor InMemoryBackend: TaktBackend {
             summary: TaskSummary(
                 id: id, name: name, short: short ?? name, place: place, address: address, lat: lat, lng: lng,
                 completed: false, prerequisites: pres, childCount: 0,
-                durationMinutes: durationMinutes, cost: cost, startsAt: startsAt
+                durationMinutes: durationMinutes, cost: cost, startsAt: startsAt, watch: nil, watchBelow: false
             ),
             parent: parent
         )

@@ -29,6 +29,13 @@
       "when": 1795948207130,
       "tag": "0003_task_time_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795952766632,
+      "tag": "0004_task_watch",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,66 @@ export const Money = z
   .object({ amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), currency: CurrencyCode })
   .meta({ id: 'Money', description: 'amount is a decimal string (no float rounding), at most 2 decimals.' });
 
+export const WatchLead = z.enum(['1h', '1d', '1m']).meta({
+  id: 'WatchLead',
+  description: 'How long before the task starts the watch begins: 1h, 1d or 1 month.',
+});
+
+export const WatchKeyword = z.string().trim().min(1).max(40);
+
+export const PutWatch = z
+  .object({ lead: WatchLead, keywords: z.array(WatchKeyword).max(10) })
+  .meta({ id: 'PutWatch' });
+
+export const WatchItem = z
+  .object({
+    id: z.uuid(),
+    keyword: z.string(),
+    summary: z.string(),
+    url: z.url(),
+    source: z.string(),
+    publishedAt: z.iso.datetime().nullable(),
+    foundAt: z.iso.datetime(),
+    /** Found since the user last viewed the watch. */
+    isNew: z.boolean(),
+  })
+  .meta({ id: 'WatchItem' });
+
+export const WatchWeather = z
+  .object({
+    asOf: z.iso.datetime(),
+    at: z.iso.datetime(),
+    temperatureC: z.number(),
+    /** 0..1 */
+    precipitationChance: z.number().min(0).max(1),
+    conditionCode: z.string(),
+    attributionUrl: z.url(),
+  })
+  .meta({ id: 'WatchWeather', description: 'Forecast for the task location at its start time.' });
+
+export const TaskWatch = z
+  .object({
+    lead: WatchLead,
+    keywords: z.array(z.string()),
+    /** Inside the lead window and checking. */
+    active: z.boolean(),
+    /** Monthly search budget is spent. */
+    paused: z.boolean(),
+    nextCheckAt: z.iso.datetime().nullable(),
+    lastCheckedAt: z.iso.datetime().nullable(),
+    weather: WatchWeather.nullable(),
+    items: z.array(WatchItem),
+  })
+  .meta({ id: 'TaskWatch' });
+
+export const WatchView = z
+  .object({ watch: TaskWatch.nullable(), presetKeywords: z.array(z.string()) })
+  .meta({ id: 'WatchView', description: 'watch null = not watching. presetKeywords are suggestions for this task.' });
+
+export const WatchBadge = z
+  .object({ newCount: z.int().min(0), paused: z.boolean() })
+  .meta({ id: 'WatchBadge' });
+
 export const TaskSummary = z
   .object({
     id: z.uuid(),
@@ -44,6 +104,10 @@ export const TaskSummary = z
     cost: Money.nullable(),
     /** Fixed start instant (UTC); null = follows the previous task. */
     startsAt: StartsAt.nullable(),
+    /** Watch badge; null = not watched. */
+    watch: WatchBadge.nullable(),
+    /** Some descendant has unseen watch news. */
+    watchBelow: z.boolean(),
   })
   .meta({
     id: 'TaskSummary',
@@ -66,6 +130,8 @@ export const Project = z
     currency: CurrencyCode,
     timeZone: z.string(),
     createdAt: z.iso.datetime(),
+    /** Some task in the project has unseen watch news. */
+    watchNews: z.boolean(),
   })
   .meta({
     id: 'Project',

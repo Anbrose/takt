@@ -110,6 +110,8 @@ export function summaryOf(l: Loaded) {
     durationMinutes: l.row.durationMinutes,
     cost: costOf(l.row),
     startsAt: l.row.startsAt?.toISOString() ?? null,
+    watch: null,
+    watchBelow: false,
   };
 }
 
@@ -123,6 +125,7 @@ export function projectOut(p: ProjectRow, rootTaskId: string) {
     currency: p.currency,
     timeZone: p.timeZone,
     createdAt: p.createdAt.toISOString(),
+    watchNews: false,
   };
 }
 

@@ -22,6 +22,9 @@ type Chain = z.infer<typeof C.Chain>;
 type ImportedStep = z.infer<typeof C.ImportedStep>;
 type Speaker = z.infer<typeof C.Speaker>;
 type TranscriptLine = z.infer<typeof C.TranscriptLine>;
+type WatchWeather = z.infer<typeof C.WatchWeather>;
+/** One web search hit as cached. */
+export type SearchHit = { title: string; url: string; snippet: string; source: string; publishedAt: string | null };
 
 export const projects = pgTable(
   'projects',
@@ -162,3 +165,60 @@ export const fxRates = pgTable(
   },
   (t) => [primaryKey({ columns: [t.base, t.date] })],
 );
+
+/** A task's watch: collects news/weather before its start time. One row per watched task. */
+export const taskWatches = pgTable(
+  'task_watches',
+  {
+    taskId: uuid('task_id')
+      .primaryKey()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    lead: text({ enum: ['1h', '1d', '1m'] }).notNull(),
+    keywords: text().array().notNull(),
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastViewedAt: timestamp('last_viewed_at', { withTimezone: true }).notNull().defaultNow(),
+    weather: jsonb().$type<WatchWeather>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('task_watches_lead', sql`${t.lead} in ('1h', '1d', '1m')`)],
+);
+
+export const watchItems = pgTable(
+  'watch_items',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    keyword: text().notNull(),
+    summary: text().notNull(),
+    url: text().notNull(),
+    source: text().notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    foundAt: timestamp('found_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('watch_items_task_url').on(t.taskId, t.url),
+    index('watch_items_task_found_idx').on(t.taskId, t.foundAt.desc()),
+  ],
+);
+
+/** Monthly count of searches and LLM calls spent on watches per owner (rate limit). */
+export const watchUsage = pgTable(
+  'watch_usage',
+  {
+    ownerId: text('owner_id').notNull(),
+    month: text().notNull(),
+    searches: integer().notNull().default(0),
+    llmCalls: integer('llm_calls').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.ownerId, t.month] })],
+);
+
+/** Shared web-search results keyed by normalised query. */
+export const searchCache = pgTable('search_cache', {
+  key: text().primaryKey(),
+  results: jsonb().$type<SearchHit[]>().notNull(),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+});
