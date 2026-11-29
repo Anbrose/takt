@@ -113,6 +113,23 @@
 - [ ] 真实 Vertex 调用：模型选择、区域、延迟、费用、中文任务提取质量（需要用户先批准付费对比）。
 - [ ] iOS 26.0 系统本身（本机只测了 iOS 27.2 模拟器）。
 
+## 任务监测（第七阶段，2026-11-29）
+
+- **数据表**：`task_watches`（每个任务一条：提前量 `lead`、关键词、`next_check_at`、`last_viewed_at`）、`watch_items`（收集到的新闻，按任务 + url 去重，随任务级联删除）、`watch_usage`（每人每月的搜索数和 LLM 调用数）、`search_cache`（按关键词和新鲜度缓存搜索结果，1 小时内复用，各任务共享）。
+- **接口**：`GET/PUT/DELETE /tasks/{id}/watch`、`POST /tasks/{id}/watch/seen`。**`seen` 是显式的 POST**：设计稿建议读取时顺带标已读，但 GET 有副作用会让预取和重试把新闻吞掉。添加、删除、移动、导入任务都会重新计算 `next_check_at`。
+- **提供方**：新闻搜索用 Brave（`SEARCH_PROVIDER=brave`），摘要用 Vertex 上的 Gemini 2.5 Flash-Lite（沿用 `LLM_PROVIDER`/`VERTEX_*`），天气和预警用 Apple WeatherKit。没配密钥时用假的提供方，启动日志会逐条说明。WeatherKit 的预警需要国家代码，由项目时区查一张小表（`countryOfTimeZone`）得到，表里没有的时区不查预警。
+- **限额与费用依据**：同时开着的监测最多 20 个（只数未来开始、未完成的）；搜索每月 1000 次，Brave 价格是 US$5 / 1000 次（含新闻，另有每月 US$5 额度），约 US$5；LLM 每月 500 次（Flash-Lite，费用可忽略）；WeatherKit 在 Apple Developer 免费额度内，不设上限。失败的付费调用不计数；天气不走搜索。
+- **定时检查**：Cloud Scheduler 每 15 分钟调用 `POST /internal/watch/tick`（不在公开契约和 openapi 里）。认证用**共享密钥**（请求头 `x-watch-token`，常量时间比较；没配 `WATCH_TICK_TOKEN` 时路由返回 404）。设计稿建议 OIDC，但 API 在 Firebase Hosting 后面，目前没有 OIDC 校验。同一时刻只跑一个 tick：用 Postgres 的 `pg_try_advisory_lock`，在专用连接上加锁和解锁（连接池安全）；拿不到锁就返回 `{ checked: 0, skipped: 0, busy: true }`。每个任务的失败互相隔离。
+- **新增环境变量**：`WATCH_TICK_TOKEN`、`SEARCH_PROVIDER`（`fake`|`brave`）、`BRAVE_API_KEY`、`WATCH_LLM_MODEL`（默认 `gemini-2.5-flash-lite`）、`WATCH_MAX_ACTIVE`（20）、`WATCH_MONTHLY_SEARCHES`（1000）、`WATCH_MONTHLY_LLM_CALLS`（500）、`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（四个都设了才用真的）。
+- **调度脚本**：`GCP_PROJECT=... WATCH_TICK_TOKEN=... ./scripts/watch-scheduler.sh`，创建或更新任务 `takt-watch-tick`（`australia-southeast1`，`*/15 * * * *`），可重复运行。
+
+### 未验证
+
+- [ ] 真实的 Brave、Vertex（Flash-Lite 摘要质量和延迟）、WeatherKit 调用都还没跑过，只测了假提供方和手写的响应样例。
+- [ ] `scripts/watch-scheduler.sh` 没有运行过；`WATCH_TICK_TOKEN` 还没有部署到 Cloud Run。
+- [ ] WeatherKit 的密钥和 Service ID 还没创建。
+- [ ] Brave 价格来自公开博客，下单前再核对一次。
+
 ## 设计流程
 
 - 设计的唯一来源是 Design 画布：<https://claude.ai/artifact/P9mddKiiDZTGZtrFjXPLpb>。`design/takt-handoff/prototype/` 是它的副本，2026-11-21 同步过（手机画板已含 Project 列表）。设计准则见 `design/guidelines.md`。

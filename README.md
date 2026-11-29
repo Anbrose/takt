@@ -57,5 +57,7 @@ pnpm openapi     # 改了 contract 之后重新生成 packages/contract/openapi.
 | `GET /tasks/{id}/plan?scope=&objective=&travel=`                                              | 地图距离 / 多绕 / 重排顺序 + 准备清单               |
 | `PATCH /prerequisites/{id}`                                                                   | 勾选前置条件完成 / 取消                             |
 | `GET /projects/{id}/run`, `POST/DELETE /tasks/{id}/complete`, `POST /projects/{id}/run/reset` | 进行中：读取当前状态、完成、上一项、重新开始        |
+| `GET/PUT/DELETE /tasks/{id}/watch`                                                            | 任务监测：读取（关键词、天气、新闻）、开始或修改、停止 |
+| `POST /tasks/{id}/watch/seen`                                                                 | 把已收集的新闻标为已读                              |
 
 完整定义见 `packages/contract/openapi.json`。

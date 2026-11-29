@@ -8,6 +8,12 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 export interface DbHandle {
   db: Db;
   close(): Promise<void>;
+  /**
+   * Run `fn` while holding a session advisory lock on a dedicated connection;
+   * null when another session holds it. Pool-safe (lock and unlock share one
+   * connection). Absent for PGlite, which has a single session.
+   */
+  tryLock?<T>(key: number, fn: () => Promise<T>): Promise<T | null>;
 }
 
 const migrationsFolder = fileURLToPath(new URL('./migrations', import.meta.url));
@@ -25,7 +31,21 @@ export async function openDb(opts: { url?: string; dataDir?: string } = {}): Pro
     const pool = new Pool({ connectionString: opts.url });
     const db = drizzle(pool, { schema });
     await migrate(db, { migrationsFolder });
-    return { db: db as unknown as Db, close: () => pool.end() };
+    const tryLock = async <T>(key: number, fn: () => Promise<T>): Promise<T | null> => {
+      const conn = await pool.connect();
+      try {
+        const r = await conn.query('select pg_try_advisory_lock($1) as locked', [key]);
+        if (!r.rows[0]?.locked) return null;
+        try {
+          return await fn();
+        } finally {
+          await conn.query('select pg_advisory_unlock($1)', [key]);
+        }
+      } finally {
+        conn.release();
+      }
+    };
+    return { db: db as unknown as Db, close: () => pool.end(), tryLock };
   }
   const { PGlite } = await import('@electric-sql/pglite');
   const { drizzle } = await import('drizzle-orm/pglite');

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import { openDb, type DbHandle } from '../src/db/client.ts';
 import { buildApp } from '../src/app.ts';
 import { projects, searchCache, taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
@@ -260,5 +260,66 @@ describe('watch routes', () => {
     expect(off.body.watch).toBeNull();
     expect(off.body.presetKeywords).toEqual(['此花区 · 樱岛', '天气']);
     expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
+  });
+});
+
+describe('internal watch tick', () => {
+  const make = (token: string | null = 'secret') =>
+    buildApp({ db: handle.db, now: () => new Date('2026-12-01T00:00:00.000Z'), watchTickToken: token });
+  const tick = (app: ReturnType<typeof buildApp>, headers: Record<string, string> = {}) =>
+    app.inject({ method: 'POST', url: '/internal/watch/tick', headers });
+
+  it('rejects a missing or wrong token', async () => {
+    const app = make();
+    expect((await tick(app)).statusCode).toBe(401);
+    expect((await tick(app, { 'x-watch-token': 'wrong' })).statusCode).toBe(401);
+    expect((await tick(app, { 'x-watch-token': 'secret-and-more' })).statusCode).toBe(401);
+  });
+
+  it('runs a tick with the right token', async () => {
+    const res = await tick(make(), { 'x-watch-token': 'secret' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ checked: 0, skipped: 0 });
+  });
+
+  it('is disabled (404) when no token is configured', async () => {
+    const res = await tick(make(null), { 'x-watch-token': 'secret' });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('returns busy without ticking when the advisory lock is held', async () => {
+    const real = handle.db.execute.bind(handle.db);
+    const spy = vi.spyOn(handle.db, 'execute').mockImplementation(((q: never) => {
+      return real(q);
+    }) as never);
+    spy.mockImplementationOnce((async () => ({ rows: [{ locked: false }] })) as never);
+    const app = make();
+    const res = await tick(app, { 'x-watch-token': 'secret' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ checked: 0, skipped: 0, busy: true });
+    spy.mockRestore();
+  });
+
+  it('does not unlock or tick when busy, and ticks again once free', async () => {
+    const calls: string[] = [];
+    const app = buildApp({
+      db: handle.db,
+      watchTickToken: 'secret',
+      tickLock: async (fn) => {
+        calls.push('lock');
+        return calls.length === 1 ? null : fn();
+      },
+    });
+    expect((await tick(app, { 'x-watch-token': 'secret' })).json()).toEqual({ checked: 0, skipped: 0, busy: true });
+    expect((await tick(app, { 'x-watch-token': 'secret' })).json()).toEqual({ checked: 0, skipped: 0 });
+  });
+
+  it('takes a real advisory lock and releases it afterwards', async () => {
+    const res = await tick(make(), { 'x-watch-token': 'secret' });
+    expect(res.statusCode).toBe(200);
+    const r = (await handle.db.execute(sql`select count(*)::int as n from pg_locks where locktype = 'advisory'`)) as {
+      rows: unknown[];
+    };
+    expect(r.rows[0]).toEqual({ n: 0 });
   });
 });

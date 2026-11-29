@@ -12,6 +12,7 @@ import { runRoutes } from './routes/run.ts';
 import { searchRoutes } from './routes/search.ts';
 import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
 import { taskRoutes } from './routes/tasks.ts';
+import { internalRoutes, type TickLock } from './routes/internal.ts';
 import { watchRoutes } from './routes/watch.ts';
 import type { WatchAppCtx } from './services/watch-tick.ts';
 import { defaultWatchLimits, type WatchLimits } from './services/watch-view.ts';
@@ -35,6 +36,10 @@ export interface AppOptions {
   extractor?: Extractor;
   limits?: ExtractLimits;
   watchLimits?: WatchLimits;
+  /** Shared secret for POST /internal/watch/tick; null disables the route. */
+  watchTickToken?: string | null;
+  /** Overrides the tick's advisory lock (main.ts passes a pool-safe one). */
+  tickLock?: TickLock;
   searcher?: Searcher;
   summarizer?: Summarizer;
   weather?: Weather;
@@ -103,6 +108,8 @@ export function buildApp({
   extractor = defaultExtractor(),
   limits = { perNote: config.noteExtractLimit, monthlyCalls: config.llmMonthlyCalls },
   watchLimits = defaultWatchLimits(),
+  watchTickToken,
+  tickLock,
   searcher,
   summarizer,
   weather,
@@ -124,6 +131,7 @@ export function buildApp({
   taskRoutes(app, db, resolveOwner, watch);
   runRoutes(app, db, resolveOwner, watch);
   watchRoutes(app, db, resolveOwner, watch);
+  internalRoutes(app, db, watch, watchTickToken === undefined ? config.watchTickToken : (watchTickToken ?? undefined), tickLock);
   searchRoutes(app, db, resolveOwner);
   noteRoutes(app, db, resolveOwner, audioStore, extractor, limits);
   fxRoutes(app, fx, resolveOwner);
