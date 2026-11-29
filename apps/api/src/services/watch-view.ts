@@ -87,6 +87,9 @@ export async function badgesFor(
     .select({
       taskId: taskWatches.taskId,
       owner: projects.ownerId,
+      lead: taskWatches.lead,
+      nextCheckAt: taskWatches.nextCheckAt,
+      startsAt: tasks.startsAt,
       newCount: sql<number>`(select count(*)::int from ${watchItems} where ${watchItems.taskId} = ${taskWatches.taskId} and not ${watchItems.hidden} and ${watchItems.foundAt} > ${taskWatches.lastViewedAt})`,
     })
     .from(taskWatches)
@@ -96,7 +99,13 @@ export async function badgesFor(
   const paused = new Map<string, boolean>();
   for (const r of rows) {
     if (!paused.has(r.owner)) paused.set(r.owner, await isPaused(db, r.owner, now, limits));
-    out.set(r.taskId, { newCount: Number(r.newCount), paused: paused.get(r.owner)! });
+    // Paused only matters (and shows) while the watch is active: window open and a check scheduled.
+    const active =
+      r.startsAt !== null &&
+      r.startsAt > now &&
+      isWindowOpen(now, r.startsAt, r.lead) &&
+      r.nextCheckAt !== null;
+    out.set(r.taskId, { newCount: Number(r.newCount), paused: active && paused.get(r.owner)! });
   }
   return out;
 }

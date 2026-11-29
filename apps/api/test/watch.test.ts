@@ -328,6 +328,13 @@ describe('watch routes', () => {
     await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['大阪'] });
     await handle.db.insert(watchUsage).values({ ownerId: 'local', month: '2026-12', searches: 1000 });
     expect((await watchOf(usj)).watch.paused).toBe(true);
+    const usjBadge = async () =>
+      (await call('GET', `/tasks/${id('osaka')}/children`)).body.children.find((c: { id: string }) => c.id === usj)
+        .watch;
+    // The 1d window is not open yet: the row shows no pause.
+    expect(await usjBadge()).toEqual({ newCount: 0, paused: false });
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
+    expect(await usjBadge()).toEqual({ newCount: 0, paused: true });
     const off = await call('DELETE', `/tasks/${usj}/watch`);
     expect(off.body.watch).toBeNull();
     expect(off.body.presetKeywords).toEqual(['此花区 · 樱岛', '天气']);

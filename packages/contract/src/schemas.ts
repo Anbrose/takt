@@ -83,6 +83,7 @@ export const WatchView = z
   .meta({ id: 'WatchView', description: 'watch null = not watching. presetKeywords are suggestions for this task.' });
 
 export const WatchBadge = z
+  /** paused: the monthly budget is spent and the watch is active (an inactive watch never shows a pause). */
   .object({ newCount: z.int().min(0), paused: z.boolean() })
   .meta({ id: 'WatchBadge' });
 
