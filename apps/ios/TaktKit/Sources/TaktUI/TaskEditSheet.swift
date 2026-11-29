@@ -10,6 +10,8 @@ struct TaskEditSheet: View {
     /// 监测 › chevron: the sheet closes and 消息 opens.
     let onMessages: (TaskSummary, WatchModel) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
+    /// The task whose 保存 is in flight: the scrim can't close the sheet meanwhile.
+    @State private var savingId: String?
 
     var body: some View {
         // Closed = not in the hierarchy (VoiceOver and UI tests never find it); transitions keep the slide / fade.
@@ -17,14 +19,16 @@ struct TaskEditSheet: View {
             if let t = task {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
-                    .onTapGesture(perform: close)
+                    .onTapGesture { if savingId == nil { close() } }
                     .accessibilityLabel("关闭")
                     .accessibilityAddTraits(.isButton)
                     .transition(.opacity)
 
                 TaskEditForm(
                     plan: plan, level: level, task: t, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
-                    onClose: close,
+                    onSaving: { savingId = $0 ? t.id : nil },
+                    // A save that finishes late must not close a sheet opened for another task since.
+                    onClose: { if task?.id == t.id { close() } },
                     onMessages: { watch in
                         close()
                         onMessages(t, watch)
@@ -48,6 +52,7 @@ private struct TaskEditForm: View {
     let level: LevelModel
     let task: TaskSummary
     let timeZone: TimeZone
+    let onSaving: (Bool) -> Void
     let onClose: () -> Void
     let onMessages: (WatchModel) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -67,12 +72,14 @@ private struct TaskEditForm: View {
 
     init(
         plan: PlanModel, level: LevelModel, task: TaskSummary, timeZone: TimeZone,
-        onClose: @escaping () -> Void, onMessages: @escaping (WatchModel) -> Void
+        onSaving: @escaping (Bool) -> Void, onClose: @escaping () -> Void,
+        onMessages: @escaping (WatchModel) -> Void
     ) {
         self.plan = plan
         self.level = level
         self.task = task
         self.timeZone = timeZone
+        self.onSaving = onSaving
         self.onClose = onClose
         self.onMessages = onMessages
         _name = State(initialValue: task.name)
@@ -201,8 +208,12 @@ private struct TaskEditForm: View {
             draft.text = nil
         }
         saving = true
+        onSaving(true)
         Task {
-            defer { saving = false }
+            defer {
+                saving = false
+                onSaving(false)
+            }
             // The task first: the watch needs the start time on the server.
             guard await level.update(task.id, name: name, place: place, location: picked, startsAt: startsAt)
             else { return }

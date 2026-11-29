@@ -240,8 +240,8 @@ struct ProjectListScreen: View {
                 Circle()
                     .fill(Palette.accent)
                     .frame(width: 8, height: 8)
-                    .opacity(p.watchNews ? 1 : 0)
-                    .frame(width: p.watchNews ? 8 : 0)
+                    .opacity(p.watchNews == true ? 1 : 0)
+                    .frame(width: p.watchNews == true ? 8 : 0)
                     .animation(reduce ? Motion.fade : Motion.settle, value: p.watchNews)
                     .accessibilityHidden(true)
                 Image(systemName: "chevron.right")
@@ -260,7 +260,7 @@ struct ProjectListScreen: View {
             Button("重命名", systemImage: "pencil") { show(.rename(p)) }
             Button("删除", systemImage: "trash", role: .destructive) { deleting = p }
         }
-        .accessibilityValue(p.watchNews ? "有新消息" : "")
+        .accessibilityValue(p.watchNews == true ? "有新消息" : "")
         .accessibilityIdentifier("project.\(p.name)")
     }
 

@@ -588,8 +588,9 @@ public actor InMemoryBackend: TaktBackend {
         guard node.parent != nil else {
             throw BackendError.api(status: 409, code: "root_task", message: "The project root cannot be watched")
         }
-        guard node.summary.startsAt != nil else {
-            throw BackendError.api(status: 409, code: "no_starts_at", message: "Set a start time before watching")
+        // A start in the past is as good as none, as on the server.
+        guard let startsAt = node.summary.startsAt, startsAt > Date() else {
+            throw BackendError.api(status: 409, code: "no_starts_at", message: "Set a future start time before watching")
         }
         var unique: [String] = []
         for k in trimmed where !unique.contains(k) { unique.append(k) }
@@ -639,10 +640,13 @@ public actor InMemoryBackend: TaktBackend {
         guard let node = nodes[taskId] else { throw notFound }
         let presets = presetKeywords(taskId)
         guard let w = watches[taskId] else { return WatchView(watch: nil, presetKeywords: presets) }
-        let next = Self.nextCheckAt(Date(), startsAt: node.summary.startsAt, lead: w.lead, completed: node.summary.completed)
+        let now = Date()
+        let next = Self.nextCheckAt(now, startsAt: node.summary.startsAt, lead: w.lead, completed: node.summary.completed)
+        // Active, as on the server: the lead window is open and a check is scheduled.
+        let open = node.summary.startsAt.map { now >= $0.addingTimeInterval(-Self.leadTime(w.lead)) } ?? false
         return WatchView(
             watch: TaskWatch(
-                lead: w.lead, keywords: w.keywords, active: next != nil, paused: false, nextCheckAt: next,
+                lead: w.lead, keywords: w.keywords, active: next != nil && open, paused: false, nextCheckAt: next,
                 lastCheckedAt: nil, weather: w.weather, items: w.items),
             presetKeywords: presets)
     }
@@ -661,15 +665,18 @@ public actor InMemoryBackend: TaktBackend {
     }
 
     /// The server's schedule: nil once started or completed, else the window's start or the next poll.
+    static func leadTime(_ lead: WatchLead) -> TimeInterval {
+        switch lead {
+        case ._1h: 3600
+        case ._1d: 86_400
+        case ._1m: 30 * 86_400
+        }
+    }
+
     static func nextCheckAt(_ now: Date, startsAt: Date?, lead: WatchLead, completed: Bool) -> Date? {
         guard let startsAt, !completed, startsAt > now else { return nil }
         let hour: TimeInterval = 3600, day = 24 * hour
-        let leadTime: TimeInterval = switch lead {
-        case ._1h: hour
-        case ._1d: day
-        case ._1m: 30 * day
-        }
-        let opens = startsAt.addingTimeInterval(-leadTime)
+        let opens = startsAt.addingTimeInterval(-leadTime(lead))
         if now < opens { return opens }
         let left = startsAt.timeIntervalSince(now)
         let interval = left > 7 * day ? day : left > day ? 6 * hour : left > hour ? hour : 15 * 60

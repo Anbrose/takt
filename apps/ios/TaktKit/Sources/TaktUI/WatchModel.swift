@@ -40,7 +40,10 @@ public final class WatchModel {
     public var isWatching: Bool { view?.watch != nil }
 
     /// The row badge as the level would now send it (nil = not watching).
-    public var badge: WatchBadge? { view?.watch.map { WatchBadge(newCount: newCount, paused: $0.paused) } }
+    /// Paused shows only for an active watch, as the server sends it.
+    public var badge: WatchBadge? {
+        view?.watch.map { WatchBadge(newCount: newCount, paused: $0.paused && $0.active) }
+    }
 
     public func load() async {
         notice = nil
@@ -54,8 +57,7 @@ public final class WatchModel {
 
     /// Starts the watch, or saves the edited lead and keywords.
     /// The caller must persist `startsAt` (updateTask) first; otherwise the server answers 409 no_starts_at.
-    /// A rule error (400/404/409) puts the draft back to what is saved; a 5xx or transport failure keeps it
-    /// so the user can retry.
+    /// Any failure keeps the draft (the sheet is still open with what the user typed) and sets `notice`.
     public func save() async {
         guard !busy else { return }
         busy = true
@@ -65,9 +67,6 @@ public final class WatchModel {
         do {
             apply(try await backend.putWatch(taskId, lead: draftLead, keywords: draftKeywords))
         } catch {
-            if case .api(let status, _, _)? = error as? BackendError, [400, 404, 409].contains(status) {
-                resetDraft()
-            }
             fail(error, "保存失败")
         }
     }

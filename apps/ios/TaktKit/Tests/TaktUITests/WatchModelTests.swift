@@ -50,8 +50,8 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(m.error?.code == "no_starts_at")
         #expect(m.notice != nil)
         #expect(!m.canEnable)
-        // A rule error puts the draft back to what is saved (the presets).
-        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        // Every failure keeps what the user typed in the open sheet.
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气", "大阪"])
     }
 
     @Test func settingStartsAtUnlocksWithoutABackendCall() async throws {
@@ -67,19 +67,20 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
 
     @Test func saveStartsTheWatch() async throws {
         let (m, b, osaka) = try await loaded()
-        m.draftLead = ._1h
+        m.draftLead = ._1m
         m.removeKeyword("天气")
         await m.save()
         #expect(m.notice == nil)
-        #expect(m.view?.watch?.lead == ._1h)
+        #expect(m.view?.watch?.lead == ._1m)
         #expect(m.view?.watch?.keywords == ["大阪府", "大阪城公园"])
+        // Three days out, inside the 1m window: active.
         #expect(m.view?.watch?.active == true)
         #expect(try await b.watch(osaka).watch?.keywords == ["大阪府", "大阪城公园"])
         // A reload drafts what is saved, not the presets.
         let again = WatchModel(backend: b, taskId: osaka, startsAt: m.startsAt)
         await again.load()
         #expect(again.draftKeywords == ["大阪府", "大阪城公园"])
-        #expect(again.draftLead == ._1h)
+        #expect(again.draftLead == ._1m)
     }
 
     @Test func addKeywordTrimsAndDedupes() async throws {
@@ -119,7 +120,7 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(parent.children.first { $0.id == osaka }?.watch?.newCount == 0)
     }
 
-    @Test func ruleErrorRollsBackTheDraft() async throws {
+    @Test func ruleErrorKeepsTheDraft() async throws {
         let (m, b, _) = try await loaded()
         m.draftLead = ._1m
         await m.save()
@@ -129,8 +130,8 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         await m.save()
         #expect(m.notice == "已达上限")
         #expect(m.error?.code == "watch_limit")
-        #expect(m.draftLead == ._1m)
-        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.draftLead == ._1h)
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气", "环球影城"])
         #expect(m.view?.watch?.lead == ._1m)
     }
 

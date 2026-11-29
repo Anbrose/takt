@@ -120,9 +120,12 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
             _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: [String(repeating: "a", count: 41)])
         }
         await expectError(404, "not_found") { _ = try await t.b.watch("nope") }
-        let v = try await t.b.putWatch(t.osaka, lead: ._1h, keywords: [" 大阪 ", "大阪", "天气"])
+        let v = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: [" 大阪 ", "大阪", "天气"])
         #expect(v.watch?.keywords == ["大阪", "天气"])
         #expect(v.watch?.active == true && v.watch?.items.isEmpty == true)
+        // The 1h window has not opened yet: watching, not active.
+        let early = try await t.b.putWatch(t.osaka, lead: ._1h, keywords: ["大阪"])
+        #expect(early.watch?.active == false && early.watch?.nextCheckAt != nil)
     }
 
     @Test func watchPresets() async throws {
@@ -137,10 +140,10 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
         #expect(try await b.watch(x).presetKeywords == ["梅田", "难波", "天气"])
     }
 
-    @Test func watchIsInactiveOncePast() async throws {
+    @Test func watchRejectsAPastStart() async throws {
         let t = try await tree()
         _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(startsAt: Date().addingTimeInterval(-60)))
-        #expect(try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []).watch?.active == false)
+        await expectError(409, "no_starts_at") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []) }
     }
 
     @Test func watchBadges() async throws {

@@ -59,6 +59,22 @@ private let task = #"{"id":"t","name":"大阪城","short":"大阪城","place":""
     #expect(level.version == 3)
 }
 
+/// An installed build must decode responses from a newer server (extra keys) and an older one (no watch keys).
+@Test func toleratesUnknownAndMissingResponseKeys() async throws {
+    let newer = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","createdAt":"2026-11-13T13:01:24.800Z","watchNews":true,"futureKey":{"x":1}}],"alsoNew":true}"#)
+    #expect(try await newer.projects().first?.watchNews == true)
+
+    let projects = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","createdAt":"2026-11-13T13:01:24.800Z","futureKey":{"x":1}}],"alsoNew":true}"#)
+    let p = try await projects.projects()
+    #expect(p.first?.name == "日本旅行")
+    #expect(p.first?.watchNews == nil)
+
+    let level = backend(#"{"projectId":"p","task":{"id":"t","name":"大阪","extra":1},"breadcrumb":[{"id":"t","name":"大阪"}],"version":3,"children":[{"id":"c","name":"新","short":"新","place":"","address":"","lat":null,"lng":null,"completed":false,"prerequisites":[],"childCount":0,"futureKey":"x"}]}"#)
+    let child = try #require(try await level.level("t").children.first)
+    #expect(child.name == "新")
+    #expect(child.watch == nil && child.watchBelow == nil)
+}
+
 @Test func mapsApiErrorsToBackendError() async throws {
     let b = backend(#"{"error":"version_conflict","message":"This level changed since it was loaded"}"#, status: .conflict)
     await #expect(throws: BackendError.api(status: 409, code: "version_conflict", message: "This level changed since it was loaded")) {

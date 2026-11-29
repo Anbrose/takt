@@ -187,7 +187,7 @@ struct WatchBadgeView: View {
     private var kind: Kind {
         if let w = task.watch, w.newCount > 0 { return .count(w.newCount) }
         if task.watch?.paused == true { return .paused }
-        if task.watchBelow { return .below }
+        if task.watchBelow == true { return .below }
         return .none
     }
 
