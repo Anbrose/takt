@@ -92,7 +92,7 @@ function localTime(d: Date, timeZone: string): string {
  * and the LLM only when there are URLs this task has not stored yet.
  */
 export async function runTick(deps: TickDeps): Promise<{ checked: number; skipped: number }> {
-  const { db, searcher, summarizer, weather, limits, now } = deps;
+  const { db, limits, now } = deps;
   const maxTasks = deps.maxTasks ?? 20;
   const log = deps.log ?? ((msg: string, err: unknown) => console.error(msg, err));
   const month = monthOf(now);
@@ -103,6 +103,11 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
       lead: taskWatches.lead,
       keywords: taskWatches.keywords,
       lastCheckedAt: taskWatches.lastCheckedAt,
+      name: tasks.name,
+      place: tasks.place,
+      lat: tasks.lat,
+      lng: tasks.lng,
+      startsAt: tasks.startsAt,
       projectId: tasks.projectId,
       owner: projects.ownerId,
       timeZone: projects.timeZone,
@@ -116,139 +121,180 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
   const trees = new Map<string, ProjectTree>();
   let checked = 0;
   let skipped = 0;
-  for (const w of due) {
+  for (const row of due) {
     if (checked >= maxTasks) break;
-    let tree = trees.get(w.projectId);
-    if (!tree) trees.set(w.projectId, (tree = await loadTree(db, w.projectId)));
-    const l = tree.byId.get(w.taskId);
-    // Completion is derived from the tree, so it cannot be filtered in SQL.
-    if (!l || l.node.completed || !l.row.startsAt) continue;
-    if (await isPaused(db, w.owner, now, limits)) {
-      skipped++;
-      continue;
-    }
-    const startsAt = l.row.startsAt;
-    const { lat, lng } = l.row;
-
-    // Weather: free, so no cap; only alerts become items.
-    if (w.keywords.includes(WEATHER) && lat !== null && lng !== null && weatherInRange(now, startsAt)) {
-      try {
-        const f = await weather.forecast(lat, lng, startsAt, countryOfTimeZone(w.timeZone));
-        if (f) {
-          await db
-            .update(taskWatches)
-            .set({
-              weather: {
-                asOf: now.toISOString(),
-                at: f.at,
-                temperatureC: f.temperatureC,
-                precipitationChance: f.precipitationChance,
-                conditionCode: f.conditionCode,
-                attributionUrl: f.attributionUrl,
-              },
-            })
-            .where(eq(taskWatches.taskId, w.taskId));
-          const alerts = f.alerts.flatMap((a) => {
-            const url = normalUrl(a.detailsUrl);
-            return url
-              ? [
-                  {
-                    taskId: w.taskId,
-                    keyword: WEATHER,
-                    summary: a.summary,
-                    url,
-                    source: a.source,
-                    publishedAt: parseDate(a.issuedAt),
-                    foundAt: now,
-                  },
-                ]
-              : [];
-          });
-          if (alerts.length > 0) await db.insert(watchItems).values(alerts).onConflictDoNothing();
-        }
-      } catch (err) {
-        log(`watch: weather failed for task ${w.taskId}`, err);
+    const w = { ...row, startsAt: row.startsAt! };
+    try {
+      let tree = trees.get(w.projectId);
+      if (!tree) trees.set(w.projectId, (tree = await loadTree(db, w.projectId)));
+      // Completion is derived from the tree, so it cannot be filtered in SQL.
+      const l = tree.byId.get(w.taskId);
+      if (!l || l.node.completed) continue;
+      if (await isPaused(db, w.owner, now, limits)) {
+        skipped++;
+        continue;
       }
+      await checkTask(deps, w, month, log);
+    } catch (err) {
+      // Any failure (DB included) stays inside this task; it still advances below so it cannot hot-loop.
+      log(`watch: check failed for task ${w.taskId}`, err);
     }
+    try {
+      await db
+        .update(taskWatches)
+        .set({ lastCheckedAt: now, nextCheckAt: nextCheckAt(now, w.startsAt, w.lead, false) })
+        .where(eq(taskWatches.taskId, w.taskId));
+    } catch (err) {
+      log(`watch: advancing task ${w.taskId} failed`, err);
+    }
+    checked++;
+  }
+  return { checked, skipped };
+}
 
-    // News: cache first, then the monthly search cap.
-    const merged = new Map<string, SearchHit & { keyword: string }>();
-    let searchCapped = false;
-    for (const keyword of w.keywords) {
-      if (keyword === WEATHER) continue;
-      const key = cacheKey(keyword);
-      let hits: SearchHit[] | null = null;
-      const [cached] = await db
-        .select({ results: searchCache.results })
-        .from(searchCache)
-        .where(and(eq(searchCache.key, key), gte(searchCache.fetchedAt, new Date(now.getTime() - CACHE_MS))));
-      if (cached) hits = cached.results;
-      else if (!searchCapped) {
-        if ((await usageOf(db, w.owner, month)).searches >= limits.monthlySearches) searchCapped = true;
-        else {
+type DueWatch = {
+  taskId: string;
+  lead: (typeof taskWatches.$inferSelect)['lead'];
+  keywords: string[];
+  lastCheckedAt: Date | null;
+  name: string;
+  place: string;
+  lat: number | null;
+  lng: number | null;
+  startsAt: Date;
+  owner: string;
+  timeZone: string;
+};
+
+/** Weather, then news, for one due task. Provider errors are logged here; anything else throws. */
+async function checkTask(
+  { db, searcher, summarizer, weather, limits, now }: TickDeps,
+  w: DueWatch,
+  month: string,
+  log: (msg: string, err: unknown) => void,
+): Promise<void> {
+  const { startsAt, lat, lng } = w;
+
+  // Weather: free, so no cap; only alerts become items.
+  if (w.keywords.includes(WEATHER) && lat !== null && lng !== null && weatherInRange(now, startsAt)) {
+    try {
+      const f = await weather.forecast(lat, lng, startsAt, countryOfTimeZone(w.timeZone));
+      if (f) {
+        await db
+          .update(taskWatches)
+          .set({
+            weather: {
+              asOf: now.toISOString(),
+              at: f.at,
+              temperatureC: f.temperatureC,
+              precipitationChance: f.precipitationChance,
+              conditionCode: f.conditionCode,
+              attributionUrl: f.attributionUrl,
+            },
+          })
+          .where(eq(taskWatches.taskId, w.taskId));
+        const alerts = f.alerts.flatMap((a) => {
+          const url = normalUrl(a.detailsUrl);
+          return url
+            ? [
+                {
+                  taskId: w.taskId,
+                  keyword: WEATHER,
+                  summary: a.summary,
+                  url,
+                  source: a.source,
+                  publishedAt: parseDate(a.issuedAt),
+                  foundAt: now,
+                },
+              ]
+            : [];
+        });
+        if (alerts.length > 0) await db.insert(watchItems).values(alerts).onConflictDoNothing();
+      }
+    } catch (err) {
+      log(`watch: weather failed for task ${w.taskId}`, err);
+    }
+  }
+
+  // News: cache first, then the monthly search cap.
+  const merged = new Map<string, SearchHit & { keyword: string }>();
+  let searchCapped = false;
+  for (const keyword of w.keywords) {
+    if (keyword === WEATHER) continue;
+    const key = cacheKey(keyword);
+    let hits: SearchHit[] | null = null;
+    const [cached] = await db
+      .select({ results: searchCache.results })
+      .from(searchCache)
+      .where(and(eq(searchCache.key, key), gte(searchCache.fetchedAt, new Date(now.getTime() - CACHE_MS))));
+    if (cached) hits = cached.results;
+    else if (!searchCapped) {
+      if ((await usageOf(db, w.owner, month)).searches >= limits.monthlySearches) searchCapped = true;
+      else {
+        try {
+          hits = await searcher.search(keyword, w.lastCheckedAt ? 'pd' : 'pw');
+        } catch (err) {
+          log(`watch: search failed for "${keyword}"`, err);
+        }
+        if (hits) {
+          // Cache first so a paid result is reused; count it even if caching fails.
           try {
-            hits = await searcher.search(keyword, w.lastCheckedAt ? 'pd' : 'pw');
-          } catch (err) {
-            log(`watch: search failed for "${keyword}"`, err);
-          }
-          if (hits) {
-            await bump(db, w.owner, month, 'searches');
             await db
               .insert(searchCache)
               .values({ key, results: hits, fetchedAt: now })
               .onConflictDoUpdate({ target: searchCache.key, set: { results: hits, fetchedAt: now } });
+          } finally {
+            await bump(db, w.owner, month, 'searches');
           }
         }
       }
-      for (const h of hits ?? []) {
-        const url = normalUrl(h.url);
-        if (url && !merged.has(url)) merged.set(url, { ...h, url, keyword });
-      }
     }
-
-    if (merged.size > 0) {
-      const known = await db
-        .select({ url: watchItems.url })
-        .from(watchItems)
-        .where(and(eq(watchItems.taskId, w.taskId), inArray(watchItems.url, [...merged.keys()])));
-      for (const k of known) merged.delete(k.url);
+    for (const h of hits ?? []) {
+      const url = normalUrl(h.url);
+      if (url && !merged.has(url)) merged.set(url, { ...h, url, keyword });
     }
-    const fresh = [...merged.values()];
-    if (fresh.length > 0 && (await usageOf(db, w.owner, month)).llmCalls < limits.monthlyLlmCalls) {
-      try {
-        const out = await summarizer.summarize({
-          task: { name: l.row.name, place: l.row.place, startsAtLocal: localTime(startsAt, w.timeZone) },
-          hits: fresh,
-        });
-        await bump(db, w.owner, month, 'llmCalls');
-        const seen = new Set<number>();
-        const rows = out.flatMap(({ index, summary }) => {
-          const h = Number.isInteger(index) && !seen.has(index) ? fresh[index] : undefined;
-          if (!h) return [];
-          seen.add(index);
-          return [
-            {
-              taskId: w.taskId,
-              keyword: h.keyword,
-              summary,
-              url: h.url,
-              source: h.source,
-              publishedAt: parseDate(h.publishedAt),
-              foundAt: now,
-            },
-          ];
-        });
-        if (rows.length > 0) await db.insert(watchItems).values(rows).onConflictDoNothing();
-      } catch (err) {
-        log(`watch: summarize failed for task ${w.taskId}`, err);
-      }
-    }
-
-    await db
-      .update(taskWatches)
-      .set({ lastCheckedAt: now, nextCheckAt: nextCheckAt(now, startsAt, w.lead, false) })
-      .where(eq(taskWatches.taskId, w.taskId));
-    checked++;
   }
-  return { checked, skipped };
+
+  if (merged.size > 0) {
+    const known = await db
+      .select({ url: watchItems.url })
+      .from(watchItems)
+      .where(and(eq(watchItems.taskId, w.taskId), inArray(watchItems.url, [...merged.keys()])));
+    for (const k of known) merged.delete(k.url);
+  }
+  const fresh = [...merged.values()];
+  if (fresh.length === 0 || (await usageOf(db, w.owner, month)).llmCalls >= limits.monthlyLlmCalls) return;
+  let out: { index: number; summary: string }[];
+  try {
+    out = await summarizer.summarize({
+      task: { name: w.name, place: w.place, startsAtLocal: localTime(startsAt, w.timeZone) },
+      hits: fresh,
+    });
+  } catch (err) {
+    log(`watch: summarize failed for task ${w.taskId}`, err);
+    return;
+  }
+  // Count the paid call even if storing its items fails.
+  try {
+    const seen = new Set<number>();
+    const rows = out.flatMap(({ index, summary }) => {
+      const h = Number.isInteger(index) && !seen.has(index) ? fresh[index] : undefined;
+      if (!h) return [];
+      seen.add(index);
+      return [
+        {
+          taskId: w.taskId,
+          keyword: h.keyword,
+          summary,
+          url: h.url,
+          source: h.source,
+          publishedAt: parseDate(h.publishedAt),
+          foundAt: now,
+        },
+      ];
+    });
+    if (rows.length > 0) await db.insert(watchItems).values(rows).onConflictDoNothing();
+  } finally {
+    await bump(db, w.owner, month, 'llmCalls');
+  }
 }

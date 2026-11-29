@@ -234,6 +234,45 @@ describe('runTick', () => {
     expect(await usage()).toMatchObject({ searches: 1, llmCalls: 0 });
   });
 
+  it('isolates a DB failure to its task and still advances it', async () => {
+    // Postgres rejects NUL in jsonb, so caching this search fails after the (paid) call succeeded.
+    const bad = await watch('usj', ['坏'], 3 * DAY, new Date(NOW.getTime() - MIN));
+    const good = await watch('castle', ['城'], 4 * DAY);
+    const searcher = {
+      calls: [] as string[],
+      async search(query: string) {
+        this.calls.push(query);
+        return query === '坏' ? [hit('bad', { title: 'nul\u0000' })] : [hit(1)];
+      },
+    };
+    const p = { ...providers(), searcher };
+    const logged: string[] = [];
+    expect(await runTick({ db: handle.db, ...p, limits: LIMITS, now: NOW, log: (m) => logged.push(m) })).toEqual({
+      checked: 2,
+      skipped: 0,
+    });
+    expect(logged).toEqual([`watch: check failed for task ${id('usj')}`]);
+    expect(searcher.calls).toEqual(['坏', '城']);
+    expect((await watchRow('usj')).nextCheckAt).toEqual(nextCheckAt(NOW, bad, '1m', false));
+    expect((await watchRow('usj')).lastCheckedAt).toEqual(NOW);
+    expect((await watchRow('castle')).nextCheckAt).toEqual(nextCheckAt(NOW, good, '1m', false));
+    expect(await itemsOf('castle')).toHaveLength(1);
+    // The paid search that could not be cached is still counted.
+    expect(await usage()).toMatchObject({ searches: 2, llmCalls: 1 });
+  });
+
+  it('counts a summary call whose items cannot be stored', async () => {
+    const starts = await watch('usj', ['大阪']);
+    const p = providers([hit(1)], [{ index: 0, summary: 'nul\u0000' }]);
+    expect(await runTick({ db: handle.db, ...p, limits: LIMITS, now: NOW, log: () => {} })).toEqual({
+      checked: 1,
+      skipped: 0,
+    });
+    expect(await itemsOf('usj')).toHaveLength(0);
+    expect(await usage()).toMatchObject({ searches: 1, llmCalls: 1 });
+    expect((await watchRow('usj')).nextCheckAt).toEqual(nextCheckAt(NOW, starts, '1m', false));
+  });
+
   it('collects weather and alerts in range, never searching 天气', async () => {
     const forecast: Forecast = {
       at: '2026-12-02T12:00:00Z',
