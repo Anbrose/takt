@@ -107,4 +107,61 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
         #expect(proj.projects.map(\.name) == ["日本旅行"])
         #expect(try await b.search("zzzz").tasks.isEmpty)
     }
+
+    @Test func watchRules() async throws {
+        let t = try await tree()
+        await expectError(409, "root_task") { _ = try await t.b.putWatch(t.root, lead: ._1d, keywords: []) }
+        await expectError(409, "no_starts_at") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []) }
+        _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(startsAt: Date().addingTimeInterval(86_400)))
+        let tooMany = (1...11).map { "k\($0)" }
+        await expectError(400, "validation") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: tooMany) }
+        await expectError(400, "validation") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: ["  "]) }
+        await expectError(400, "validation") {
+            _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: [String(repeating: "a", count: 41)])
+        }
+        await expectError(404, "not_found") { _ = try await t.b.watch("nope") }
+        let v = try await t.b.putWatch(t.osaka, lead: ._1h, keywords: [" 大阪 ", "大阪", "天气"])
+        #expect(v.watch?.keywords == ["大阪", "天气"])
+        #expect(v.watch?.active == true && v.watch?.items.isEmpty == true)
+    }
+
+    @Test func watchPresets() async throws {
+        let t = try await tree()
+        #expect(try await t.b.watch(t.osaka).presetKeywords.isEmpty)
+        let b = InMemoryBackend()
+        let p = try await b.createProject(name: "p")
+        let x = await b.add(parent: p.rootTaskId, name: "x")
+        let y = await b.add(parent: x, name: "y", place: "梅田")
+        await b.add(parent: y, name: "z", place: "难波")
+        await b.add(parent: x, name: "w", place: "梅田")
+        #expect(try await b.watch(x).presetKeywords == ["梅田", "难波", "天气"])
+    }
+
+    @Test func watchIsInactiveOncePast() async throws {
+        let t = try await tree()
+        _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(startsAt: Date().addingTimeInterval(-60)))
+        #expect(try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []).watch?.active == false)
+    }
+
+    @Test func watchBadges() async throws {
+        let t = try await tree()
+        _ = try await t.b.updateTask(t.a, UpdateTaskBody(startsAt: Date().addingTimeInterval(86_400)))
+        _ = try await t.b.putWatch(t.a, lead: ._1d, keywords: ["大阪城"])
+        #expect(try await t.b.level(t.osaka).children.first?.watch == WatchBadge(newCount: 0, paused: false))
+        #expect(try await t.b.projects()[0].watchNews == false)
+        await t.b.addWatchItem(taskId: t.a, keyword: "大阪城", summary: "闭馆", url: "https://example.com", source: "example.com")
+        #expect(try await t.b.level(t.osaka).children.first?.watch?.newCount == 1)
+        let top = try await t.b.level(t.root).children
+        #expect(top.first { $0.id == t.osaka }?.watchBelow == true)
+        #expect(top.first { $0.id == t.tokyo }?.watchBelow == false)
+        #expect(try await t.b.projects()[0].watchNews == true)
+        let p = try await t.b.projects()[0]
+        #expect(try await t.b.tree(p.id).tasks.first { $0.id == t.osaka }?.watchBelow == true)
+        let seen = try await t.b.seenWatch(t.a)
+        #expect(seen.watch?.items.map(\.isNew) == [false])
+        #expect(try await t.b.level(t.osaka).children.first?.watch?.newCount == 0)
+        #expect(try await t.b.projects()[0].watchNews == false)
+        #expect(try await t.b.deleteWatch(t.a).watch == nil)
+        #expect(try await t.b.level(t.osaka).children.first?.watch == nil)
+    }
 }

@@ -15,6 +15,8 @@ public actor InMemoryBackend: TaktBackend {
     private var nodes: [String: Node] = [:]
     private var nextId = 0
     private var noteRows: [String: NoteRow] = [:]
+    /// Watched tasks by task id.
+    private var watches: [String: WatchRow] = [:]
     /// Calls made, for tests.
     public private(set) var calls: [String] = []
     /// When set, the next call (whose name starts with `failOn`, if given) throws this error.
@@ -44,6 +46,15 @@ public actor InMemoryBackend: TaktBackend {
         var imported: [ImportedStep] = []
         /// The transcript the current draft was extracted from (nil = never extracted).
         var extractedFrom: [TranscriptLine]?
+    }
+
+    /// A task's watch as the server keeps it. Weather and checks come from the backend's tick, which this
+    /// fake doesn't run; items arrive through `addWatchItem`.
+    struct WatchRow {
+        var lead: WatchLead
+        var keywords: [String]
+        /// Newest first.
+        var items: [WatchItem] = []
     }
 
     /// Segments that were given an upload ticket (the server only completes uploaded audio).
@@ -84,7 +95,7 @@ public actor InMemoryBackend: TaktBackend {
 
     public func projects() async throws -> [Project] {
         try check("projects")
-        return projectList
+        return projectList.map(withNews)
     }
 
     public func createProject(name: String) async throws -> Project {
@@ -102,7 +113,7 @@ public actor InMemoryBackend: TaktBackend {
         let root = projectList[i].rootTaskId
         nodes[root]?.summary.name = name
         nodes[root]?.summary.short = name
-        return projectList[i]
+        return withNews(projectList[i])
     }
 
     public func deleteProject(_ id: String) async throws {
@@ -112,6 +123,7 @@ public actor InMemoryBackend: TaktBackend {
         while let t = stack.popLast() {
             stack += nodes[t]?.children ?? []
             nodes[t] = nil
+            watches[t] = nil
         }
         projectList.remove(at: i)
     }
@@ -130,7 +142,7 @@ public actor InMemoryBackend: TaktBackend {
             prerequisites: (body.prerequisites ?? []).map { ($0.action, $0.urgency ?? .before) },
             durationMinutes: body.durationMinutes, cost: body.cost, startsAt: body.startsAt
         )
-        return nodes[id]!.summary
+        return decorated(id)!
     }
 
     public func reorder(_ parentId: String, ids: [String], version: Int) async throws -> Level {
@@ -156,6 +168,7 @@ public actor InMemoryBackend: TaktBackend {
         func drop(_ id: String) {
             for c in nodes[id]?.children ?? [] { drop(c) }
             nodes[id] = nil
+            watches[id] = nil
         }
         drop(id)
         nodes[parent]!.children.removeAll { $0 == id }
@@ -485,8 +498,7 @@ public actor InMemoryBackend: TaktBackend {
         var tasks: [TreeTask] = []
         // Pre-order: every parent comes before its children, siblings by position.
         func walk(_ id: String, position: Int) {
-            guard let n = nodes[id] else { return }
-            let s = n.summary
+            guard let n = nodes[id], let s = decorated(id) else { return }
             tasks.append(TreeTask(
                 id: s.id, name: s.name, short: s.short, place: s.place, address: s.address, lat: s.lat, lng: s.lng,
                 completed: s.completed, prerequisites: s.prerequisites, childCount: n.children.count,
@@ -496,7 +508,7 @@ public actor InMemoryBackend: TaktBackend {
             for (i, c) in n.children.enumerated() { walk(c, position: i) }
         }
         walk(project.rootTaskId, position: 0)
-        let tree = ProjectTree(project: project, tasks: tasks)
+        let tree = ProjectTree(project: withNews(project), tasks: tasks)
         await delayIfAsked("tree \(projectId)")
         return tree
     }
@@ -531,8 +543,7 @@ public actor InMemoryBackend: TaktBackend {
             }
         }
         nodes[id]!.summary = s
-        s.childCount = node.children.count
-        return s
+        return decorated(id)!
     }
 
     public func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project {
@@ -546,7 +557,7 @@ public actor InMemoryBackend: TaktBackend {
         }
         if let v = body.currency { projectList[i].currency = v }
         if let v = body.timeZone { projectList[i].timeZone = v }
-        return projectList[i]
+        return withNews(projectList[i])
     }
 
     public func rates(base: String) async throws -> RatesBody {
@@ -556,6 +567,131 @@ public actor InMemoryBackend: TaktBackend {
         }
         let rates = Self.cnyRates.mapValues { $0 / perCNY }
         return RatesBody(base: base, date: Self.ratesDate, rates: .init(additionalProperties: rates))
+    }
+
+    // MARK: Watch
+
+    public func watch(_ taskId: String) async throws -> WatchView {
+        try check("watch \(taskId)")
+        return try watchView(taskId)
+    }
+
+    public func putWatch(_ taskId: String, lead: WatchLead, keywords: [String]) async throws -> WatchView {
+        try check("putWatch \(taskId)")
+        // Body validation first, as on the server (trimmed, 1...40 each, at most 10).
+        let trimmed = keywords.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard trimmed.count <= 10, trimmed.allSatisfy({ (1...40).contains($0.count) }) else {
+            throw BackendError.api(status: 400, code: "validation", message: "bad keywords")
+        }
+        guard let node = nodes[taskId] else { throw notFound }
+        guard node.parent != nil else {
+            throw BackendError.api(status: 409, code: "root_task", message: "The project root cannot be watched")
+        }
+        guard node.summary.startsAt != nil else {
+            throw BackendError.api(status: 409, code: "no_starts_at", message: "Set a start time before watching")
+        }
+        var unique: [String] = []
+        for k in trimmed where !unique.contains(k) { unique.append(k) }
+        if watches[taskId] == nil {
+            watches[taskId] = WatchRow(lead: lead, keywords: unique)
+        } else {
+            watches[taskId]!.lead = lead
+            watches[taskId]!.keywords = unique
+        }
+        return try watchView(taskId)
+    }
+
+    public func deleteWatch(_ taskId: String) async throws -> WatchView {
+        try check("deleteWatch \(taskId)")
+        guard nodes[taskId] != nil else { throw notFound }
+        watches[taskId] = nil
+        return try watchView(taskId)
+    }
+
+    public func seenWatch(_ taskId: String) async throws -> WatchView {
+        try check("seenWatch \(taskId)")
+        guard nodes[taskId] != nil else { throw notFound }
+        if let w = watches[taskId] {
+            watches[taskId]!.items = w.items.map { var i = $0; i.isNew = false; return i }
+        }
+        return try watchView(taskId)
+    }
+
+    /// Test / demo hook: the tick found this news for a watched task (unseen, newest). No-op without a watch.
+    public func addWatchItem(
+        taskId: String, keyword: String, summary: String, url: String, source: String, publishedAt: Date? = nil
+    ) {
+        guard watches[taskId] != nil else { return }
+        let item = WatchItem(
+            id: newId(), keyword: keyword, summary: summary, url: url, source: source, publishedAt: publishedAt,
+            foundAt: Date(), isNew: true)
+        watches[taskId]!.items.insert(item, at: 0)
+    }
+
+    private func watchView(_ taskId: String) throws -> WatchView {
+        guard let node = nodes[taskId] else { throw notFound }
+        let presets = presetKeywords(taskId)
+        guard let w = watches[taskId] else { return WatchView(watch: nil, presetKeywords: presets) }
+        let next = Self.nextCheckAt(Date(), startsAt: node.summary.startsAt, lead: w.lead, completed: node.summary.completed)
+        return WatchView(
+            watch: TaskWatch(
+                lead: w.lead, keywords: w.keywords, active: next != nil, paused: false, nextCheckAt: next,
+                lastCheckedAt: nil, weather: nil, items: w.items),
+            presetKeywords: presets)
+    }
+
+    /// Places of the task then its descendants (depth-first, position order), plus 天气 when any.
+    private func presetKeywords(_ taskId: String) -> [String] {
+        var out: [String] = []
+        func walk(_ id: String) {
+            guard let n = nodes[id] else { return }
+            let p = n.summary.place.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !p.isEmpty, !out.contains(p) { out.append(p) }
+            n.children.forEach(walk)
+        }
+        walk(taskId)
+        return out.isEmpty ? out : out + ["天气"]
+    }
+
+    /// The server's schedule: nil once started or completed, else the window's start or the next poll.
+    static func nextCheckAt(_ now: Date, startsAt: Date?, lead: WatchLead, completed: Bool) -> Date? {
+        guard let startsAt, !completed, startsAt > now else { return nil }
+        let hour: TimeInterval = 3600, day = 24 * hour
+        let leadTime: TimeInterval = switch lead {
+        case ._1h: hour
+        case ._1d: day
+        case ._1m: 30 * day
+        }
+        let opens = startsAt.addingTimeInterval(-leadTime)
+        if now < opens { return opens }
+        let left = startsAt.timeIntervalSince(now)
+        let interval = left > 7 * day ? day : left > day ? 6 * hour : left > hour ? hour : 15 * 60
+        return min(now.addingTimeInterval(interval), startsAt)
+    }
+
+    private func newCount(_ taskId: String) -> Int {
+        watches[taskId]?.items.count(where: \.isNew) ?? 0
+    }
+
+    /// Some strict descendant has unseen news.
+    private func newsBelow(_ taskId: String) -> Bool {
+        (nodes[taskId]?.children ?? []).contains { newCount($0) > 0 || newsBelow($0) }
+    }
+
+    /// A stored task as the API returns it: child count and watch badges filled in.
+    private func decorated(_ id: String) -> TaskSummary? {
+        guard let n = nodes[id] else { return nil }
+        var s = n.summary
+        s.childCount = n.children.count
+        s.watch = watches[id] == nil ? nil : WatchBadge(newCount: newCount(id), paused: false)
+        s.watchBelow = newsBelow(id)
+        return s
+    }
+
+    private func withNews(_ p: Project) -> Project {
+        var p = p
+        p.watchNews = newCount(p.rootTaskId) > 0 || newsBelow(p.rootTaskId)
+        return p
     }
 
     // MARK: Building
@@ -602,11 +738,7 @@ public actor InMemoryBackend: TaktBackend {
             task: Crumb(id: taskId, name: node.summary.name),
             breadcrumb: crumbs,
             version: node.version,
-            children: node.children.compactMap { id in
-                guard var s = nodes[id]?.summary else { return nil }
-                s.childCount = nodes[id]?.children.count ?? 0
-                return s
-            }
+            children: node.children.compactMap(decorated)
         )
     }
 

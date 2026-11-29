@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+import TaktAPI
+@testable import TaktUI
+
+/// 大阪 (place 大阪府) with 大阪城 (大阪城公园), 道顿堀 (大阪城公园 again) and 海游馆 (no place).
+/// `startsAt` nil = no start time on 大阪.
+private func fixture(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) async throws
+    -> (b: InMemoryBackend, osaka: String) {
+    let b = InMemoryBackend()
+    let p = try await b.createProject(name: "日本")
+    let osaka = await b.add(parent: p.rootTaskId, name: "大阪", place: "大阪府", startsAt: startsAt)
+    await b.add(parent: osaka, name: "大阪城", place: "大阪城公园")
+    await b.add(parent: osaka, name: "道顿堀", place: " 大阪城公园 ")
+    await b.add(parent: osaka, name: "海游馆")
+    return (b, osaka)
+}
+
+@MainActor
+private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) async throws
+    -> (WatchModel, InMemoryBackend, String) {
+    let (b, osaka) = try await fixture(startsAt: startsAt)
+    let m = WatchModel(backend: b, taskId: osaka)
+    await m.load()
+    return (m, b, osaka)
+}
+
+@MainActor
+@Suite struct WatchModelTests {
+    @Test func loadWithoutWatchDraftsThePresets() async throws {
+        let (m, _, _) = try await loaded()
+        #expect(m.view?.watch == nil)
+        #expect(m.view?.presetKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.canEnable)
+        #expect(m.notice == nil)
+    }
+
+    @Test func noStartTimeCannotEnable() async throws {
+        let (m, _, _) = try await loaded(startsAt: nil)
+        #expect(!m.canEnable)
+    }
+
+    @Test func saveWithoutStartsAtSurfacesTheErrorAndKeepsTheView() async throws {
+        let (m, _, _) = try await loaded(startsAt: nil)
+        let before = m.view
+        m.addKeyword("大阪")
+        await m.save()
+        #expect(m.view == before)
+        #expect(m.error?.code == "no_starts_at")
+        #expect(m.notice != nil)
+        #expect(!m.canEnable)
+    }
+
+    @Test func saveStartsTheWatch() async throws {
+        let (m, b, osaka) = try await loaded()
+        m.draftLead = ._1h
+        m.removeKeyword("天气")
+        await m.save()
+        #expect(m.notice == nil)
+        #expect(m.view?.watch?.lead == ._1h)
+        #expect(m.view?.watch?.keywords == ["大阪府", "大阪城公园"])
+        #expect(m.view?.watch?.active == true)
+        #expect(try await b.watch(osaka).watch?.keywords == ["大阪府", "大阪城公园"])
+        // A reload drafts what is saved, not the presets.
+        let again = WatchModel(backend: b, taskId: osaka)
+        await again.load()
+        #expect(again.draftKeywords == ["大阪府", "大阪城公园"])
+        #expect(again.draftLead == ._1h)
+    }
+
+    @Test func addKeywordTrimsAndDedupes() async throws {
+        let (m, _, _) = try await loaded()
+        m.draftKeywords = []
+        m.addKeyword(" 大阪 ")
+        m.addKeyword(" 大阪 ")
+        m.addKeyword("大阪")
+        m.addKeyword("   ")
+        m.addKeyword(String(repeating: "长", count: 41))
+        #expect(m.draftKeywords == ["大阪"])
+        m.addKeyword(String(repeating: "长", count: 40))
+        #expect(m.draftKeywords.count == 2)
+    }
+
+    @Test func eleventhKeywordIsIgnored() async throws {
+        let (m, _, _) = try await loaded()
+        m.draftKeywords = []
+        for i in 1...11 { m.addKeyword("k\(i)") }
+        #expect(m.draftKeywords == (1...10).map { "k\($0)" })
+        m.removeKeyword("k3")
+        m.addKeyword("k11")
+        #expect(m.draftKeywords.count == 10 && m.draftKeywords.last == "k11")
+    }
+
+    @Test func markSeenClearsNewCount() async throws {
+        let (m, b, osaka) = try await loaded()
+        await m.save()
+        await b.addWatchItem(taskId: osaka, keyword: "大阪府", summary: "大阪地铁停运", url: "https://example.com/a", source: "example.com")
+        await m.load()
+        #expect(m.newCount == 1)
+        #expect(m.view?.watch?.items.first?.isNew == true)
+        await m.markSeen()
+        #expect(m.newCount == 0)
+        #expect(m.view?.watch?.items.allSatisfy { !$0.isNew } == true)
+        let parent = try await b.level(try await b.projects()[0].rootTaskId)
+        #expect(parent.children.first { $0.id == osaka }?.watch?.newCount == 0)
+    }
+
+    @Test func saveFailureRollsBackTheDraft() async throws {
+        let (m, b, _) = try await loaded()
+        m.draftLead = ._1m
+        await m.save()
+        m.draftLead = ._1h
+        m.addKeyword("环球影城")
+        await b.failNextCall(with: BackendError.unexpected(status: 500), on: "putWatch")
+        await m.save()
+        #expect(m.notice != nil)
+        #expect(m.draftLead == ._1m)
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(m.view?.watch?.lead == ._1m)
+    }
+
+    @Test func disableStopsTheWatch() async throws {
+        let (m, b, osaka) = try await loaded()
+        await m.save()
+        m.draftKeywords = ["x"]
+        await m.disable()
+        #expect(m.view?.watch == nil)
+        #expect(m.draftKeywords == ["大阪府", "大阪城公园", "天气"])
+        #expect(try await b.watch(osaka).watch == nil)
+    }
+
+    @Test func loadFailureSurfaces() async throws {
+        let (b, osaka) = try await fixture()
+        await b.failNextCall(with: BackendError.unexpected(status: 500), on: "watch")
+        let m = WatchModel(backend: b, taskId: osaka)
+        await m.load()
+        #expect(m.view == nil)
+        #expect(m.notice != nil)
+    }
+}

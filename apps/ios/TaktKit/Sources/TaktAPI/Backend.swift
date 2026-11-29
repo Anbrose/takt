@@ -18,6 +18,12 @@ public typealias UpdateTaskBody = Components.Schemas.UpdateTask
 public typealias UpdateProjectBody = Components.Schemas.UpdateProject
 public typealias MoneyBody = Components.Schemas.Money
 public typealias RatesBody = Components.Schemas.Rates
+public typealias WatchView = Components.Schemas.WatchView
+public typealias TaskWatch = Components.Schemas.TaskWatch
+public typealias WatchItem = Components.Schemas.WatchItem
+public typealias WatchWeather = Components.Schemas.WatchWeather
+public typealias WatchBadge = Components.Schemas.WatchBadge
+public typealias WatchLead = Components.Schemas.WatchLead
 
 /// Task fields an edit can remove. The generated encoder drops nil, so a cleared field is sent
 /// as an explicit JSON `null` instead (see `ClearFieldsMiddleware`).
@@ -126,6 +132,17 @@ public protocol TaktBackend: Sendable {
     func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project
     /// Units of each currency per 1 `base`. 503 `fx_unavailable` when there are none.
     func rates(base: String) async throws -> RatesBody
+
+    // Watch (关注): news and weather collected before a task's start time.
+    /// `watch` nil = not watching; `presetKeywords` are suggestions either way.
+    func watch(_ taskId: String) async throws -> WatchView
+    /// Starts or changes the watch. Keywords are deduped by the server.
+    /// Errors: 409 no_starts_at, root_task, watch_limit; 400 validation; 404 not_found.
+    func putWatch(_ taskId: String, lead: WatchLead, keywords: [String]) async throws -> WatchView
+    /// Stops watching and drops the collected news.
+    func deleteWatch(_ taskId: String) async throws -> WatchView
+    /// Marks the collected news as seen (badge newCount back to 0).
+    func seenWatch(_ taskId: String) async throws -> WatchView
 }
 
 extension TaktBackend {
@@ -411,6 +428,43 @@ public struct LiveBackend: TaktBackend {
         }
     }
 
+    // MARK: Watch
+
+    public func watch(_ taskId: String) async throws -> WatchView {
+        switch try await client.getWatch(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func putWatch(_ taskId: String, lead: WatchLead, keywords: [String]) async throws -> WatchView {
+        switch try await client.putWatch(
+            path: .init(taskId: taskId), body: .json(.init(lead: lead, keywords: keywords))
+        ) {
+        case .ok(let r): return try r.body.json
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func deleteWatch(_ taskId: String) async throws -> WatchView {
+        switch try await client.deleteWatch(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func seenWatch(_ taskId: String) async throws -> WatchView {
+        switch try await client.seenWatch(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
 
     private func err(_ status: Int, _ e: Components.Schemas.ApiError) -> BackendError {
         .api(status: status, code: e.error, message: e.message)

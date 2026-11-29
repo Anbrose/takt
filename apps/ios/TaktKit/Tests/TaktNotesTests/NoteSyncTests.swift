@@ -292,6 +292,12 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
     }
     func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project { try await inner.updateProject(id, body) }
     func rates(base: String) async throws -> RatesBody { try await inner.rates(base: base) }
+    func watch(_ taskId: String) async throws -> WatchView { try await inner.watch(taskId) }
+    func putWatch(_ taskId: String, lead: WatchLead, keywords: [String]) async throws -> WatchView {
+        try await inner.putWatch(taskId, lead: lead, keywords: keywords)
+    }
+    func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
+    func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -405,6 +411,12 @@ private struct GatedBackend: TaktBackend {
     }
     func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project { try await inner.updateProject(id, body) }
     func rates(base: String) async throws -> RatesBody { try await inner.rates(base: base) }
+    func watch(_ taskId: String) async throws -> WatchView { try await inner.watch(taskId) }
+    func putWatch(_ taskId: String, lead: WatchLead, keywords: [String]) async throws -> WatchView {
+        try await inner.putWatch(taskId, lead: lead, keywords: keywords)
+    }
+    func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
+    func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
