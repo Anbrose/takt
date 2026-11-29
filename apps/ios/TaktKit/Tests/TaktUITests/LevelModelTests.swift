@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TaktAPI
 @testable import TaktUI
@@ -467,5 +468,46 @@ private func names(_ m: LevelModel) -> [String] { m.items.map(\.name) }
         #expect(app.phase == .failed("连不上服务器"))
         await app.start()
         #expect(app.phase == .ready)
+    }
+
+    // MARK: 编辑任务
+
+    @Test func updateSendsOnlyEditedFieldsAndReplacesTheRow() async throws {
+        let (m, backend) = try await osakaModel()
+        let task = m.items.first { $0.name == "海游馆" }!
+        let starts = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(await m.update(task.id, name: "海游馆", place: task.place, location: nil, startsAt: starts))
+        let row = m.items.first { $0.id == task.id }!
+        #expect(row.startsAt == starts)
+        #expect(row.lat == task.lat, "地点 unchanged → still located")
+        // Clearing 开始时间.
+        #expect(await m.update(task.id, name: "海游馆", place: task.place, location: nil, startsAt: nil))
+        #expect(m.items.first { $0.id == task.id }!.startsAt == nil)
+        // Typed 地点 without a pick → 未定位.
+        #expect(await m.update(task.id, name: "海游馆 2", place: "别处", location: nil, startsAt: nil))
+        let moved = m.items.first { $0.id == task.id }!
+        #expect(moved.name == "海游馆 2" && moved.place == "别处" && moved.lat == nil)
+        // Nothing edited → no call.
+        let calls = await backend.calls.count
+        #expect(await m.update(task.id, name: "海游馆 2", place: "别处", location: nil, startsAt: nil))
+        #expect(await backend.calls.count == calls)
+    }
+
+    @Test func updateFailureKeepsTheRowAndSaysSo() async throws {
+        let (m, backend) = try await osakaModel()
+        let task = m.items[0]
+        await backend.failNextCall(with: BackendError.unexpected(status: 500), on: "updateTask")
+        #expect(await !m.update(task.id, name: "x", place: task.place, location: nil, startsAt: nil))
+        #expect(m.items[0].name == task.name)
+        #expect(m.notice == "保存失败")
+    }
+
+    @Test func setWatchChangesTheBadge() async throws {
+        let (m, _) = try await osakaModel()
+        let id = m.items[1].id
+        m.setWatch(id, WatchBadge(newCount: 2, paused: false))
+        #expect(m.items[1].watch?.newCount == 2)
+        m.setWatch(id, nil)
+        #expect(m.items[1].watch == nil)
     }
 }

@@ -176,6 +176,8 @@ public struct RootView: View {
     private func pop() {
         guard !routes.isEmpty else { return }
         if routes.count == 1 && app.open == nil { listMounted = true }
+        // A project opened from 查找 may have had its news read.
+        if case .plan = routes.last?.kind { Task { await app.refreshNews(animation: Motion.fade) } }
         // Next runloop: the screen below is laid out (drifted left, dimmed) before it slides back.
         DispatchQueue.main.async {
             withAnimation(pushAnimation) { _ = routes.popLast() }

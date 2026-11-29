@@ -394,6 +394,65 @@ public final class LevelModel {
         }
     }
 
+    // MARK: 编辑
+
+    /// Saves 编辑任务's 名称 / 地点 / 开始时间 for a task on this level. Only edited fields are sent; a 地点 typed
+    /// without a pick is 未定位, and a removed 开始时间 is cleared. Returns false (with a notice) on failure.
+    @discardableResult
+    public func update(
+        _ id: String, name: String, place: String, location: PlaceChoice?, startsAt: Date?
+    ) async -> Bool {
+        guard let old = level?.children.first(where: { $0.id == id }) else { return false }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = (location?.name ?? place).trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = UpdateTaskBody()
+        var clearing: Set<ClearableField> = []
+        if !name.isEmpty, name != old.name { body.name = name }
+        if location != nil || place != old.place {
+            body.place = place
+            body.address = location?.address.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let location {
+                body.lat = location.lat
+                body.lng = location.lng
+            } else {
+                clearing.insert(.location)
+            }
+        }
+        if startsAt != old.startsAt {
+            if let startsAt { body.startsAt = startsAt } else { clearing.insert(.startsAt) }
+        }
+        guard body != UpdateTaskBody() || !clearing.isEmpty else { return true }
+        do {
+            replace(try await backend.updateTask(id, body, clearing: clearing))
+            await onChange?()
+            return true
+        } catch {
+            notice = "保存失败"
+            return false
+        }
+    }
+
+    /// A task as the server now has it (same level).
+    public func replace(_ task: TaskSummary) {
+        guard var l = level, let i = l.children.firstIndex(where: { $0.id == task.id }) else { return }
+        l.children[i] = task
+        level = l
+    }
+
+    /// A row's 监测 badge after its watch was saved, stopped or read.
+    public func setWatch(_ id: String, _ badge: WatchBadge?) {
+        guard var l = level, let i = l.children.firstIndex(where: { $0.id == id }) else { return }
+        l.children[i].watch = badge
+        level = l
+    }
+
+    /// Fetches the level again without the loading state (badges changed below it). Skipped while an order is
+    /// being edited.
+    public func refresh() async {
+        guard level != nil, !isEditing, status == .idle, let fresh = try? await backend.level(taskId) else { return }
+        show(fresh)
+    }
+
     private func pruneSelection() {
         let ids = Set(level?.children.map(\.id) ?? [])
         selection.formIntersection(ids)

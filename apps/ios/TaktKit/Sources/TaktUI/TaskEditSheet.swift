@@ -1,0 +1,224 @@
+import SwiftUI
+import TaktAPI
+
+/// 编辑任务: slides up over a scrim when a row's name is tapped. 名称, 地点 (with 地点联想), 开始时间 (in the
+/// project's time zone) and 监测. 保存 writes the task first, then the watch (the server needs the start time).
+struct TaskEditSheet: View {
+    let plan: PlanModel
+    let level: LevelModel
+    @Binding var task: TaskSummary?
+    /// 监测 › chevron: the sheet closes and 消息 opens.
+    let onMessages: (TaskSummary, WatchModel) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        // Closed = not in the hierarchy (VoiceOver and UI tests never find it); transitions keep the slide / fade.
+        ZStack(alignment: .bottom) {
+            if let t = task {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: close)
+                    .accessibilityLabel("关闭")
+                    .accessibilityAddTraits(.isButton)
+                    .transition(.opacity)
+
+                TaskEditForm(
+                    plan: plan, level: level, task: t, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
+                    onClose: close,
+                    onMessages: { watch in
+                        close()
+                        onMessages(t, watch)
+                    }
+                )
+                .id(t.id)
+                .transition(reduce ? .opacity : .move(edge: .bottom))
+                .zIndex(1)
+            }
+        }
+        .animation(reduce ? Motion.fade : Motion.sheet, value: task?.id)
+    }
+
+    private func close() {
+        withAnimation(reduce ? Motion.fade : Motion.sheet) { task = nil }
+    }
+}
+
+private struct TaskEditForm: View {
+    let plan: PlanModel
+    let level: LevelModel
+    let task: TaskSummary
+    let timeZone: TimeZone
+    let onClose: () -> Void
+    let onMessages: (WatchModel) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private enum Field: Hashable { case name, place }
+
+    @State private var name: String
+    @State private var place: String
+    @State private var picked: PlaceChoice?
+    @State private var startsAt: Date?
+    @State private var watch: WatchModel
+    @State private var watchOn = false
+    @State private var draft = KeywordDraft()
+    @State private var saving = false
+    @State private var contentHeight: CGFloat = 0
+    @FocusState private var focus: Field?
+
+    init(
+        plan: PlanModel, level: LevelModel, task: TaskSummary, timeZone: TimeZone,
+        onClose: @escaping () -> Void, onMessages: @escaping (WatchModel) -> Void
+    ) {
+        self.plan = plan
+        self.level = level
+        self.task = task
+        self.timeZone = timeZone
+        self.onClose = onClose
+        self.onMessages = onMessages
+        _name = State(initialValue: task.name)
+        _place = State(initialValue: task.place)
+        _startsAt = State(initialValue: task.startsAt)
+        _watch = State(initialValue: plan.watchModel(for: task))
+    }
+
+    var body: some View {
+        // As tall as its content; scrolls only when that doesn't fit (keyboard up, many chips).
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                // The sheet's top edge follows the content (监测 folding open) instead of jumping.
+                if contentHeight == 0 { contentHeight = h } else {
+                    withAnimation(reduce ? Motion.fade : Motion.collapse) { contentHeight = h }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: contentHeight == 0 ? nil : contentHeight)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.18), radius: 16, y: -8)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .task {
+            await watch.load()
+            withAnimation(reduce ? Motion.fade : Motion.collapse) { watchOn = watch.isWatching }
+        }
+        .onChange(of: startsAt) { _, s in watch.startsAt = s }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("编辑任务").font(.system(size: 18, weight: .bold)).foregroundStyle(Palette.text)
+            LabeledField(label: "名称", text: $name)
+                .focused($focus, equals: .name)
+                .submitLabel(.next)
+                .onSubmit { focus = .place }
+            PlaceField(
+                place: $place, picked: $picked, focus: $focus, field: .place, near: level.items,
+                onSubmit: { focus = nil })
+            startField
+            WatchSection(
+                watch: watch, on: $watchOn, draft: draft,
+                onMessages: { onMessages(watch) })
+            WideButton(title: "保存", kind: .primary, height: 52, busy: saving, action: save)
+                .disabled(saving)
+                .padding(.top, 4)
+        }
+        .padding(EdgeInsets(top: 20, leading: Metrics.gutter, bottom: 12, trailing: Metrics.gutter))
+    }
+
+    // MARK: 开始时间
+
+    /// Empty: a tap sets tomorrow 10:00 (project time). Set: the date and time, and × to remove it.
+    private var startField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("开始时间").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.muted)
+            ZStack {
+                if let s = startsAt {
+                    HStack(spacing: 0) {
+                        DatePicker(
+                            "开始时间", selection: Binding { s } set: { startsAt = $0 },
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                        .labelsHidden()
+                        .environment(\.timeZone, timeZone)
+                        .padding(.leading, 8)
+                        Spacer(minLength: 0)
+                        Button {
+                            withAnimation(reduce ? Motion.fade : Motion.collapse) { startsAt = nil }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Palette.muted)
+                                .frame(width: Metrics.hit, height: Metrics.hit)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清除开始时间")
+                    }
+                    .transition(.opacity)
+                } else {
+                    Button {
+                        withAnimation(reduce ? Motion.fade : Motion.collapse) { startsAt = defaultStart }
+                    } label: {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .padding(.trailing, 14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("开始时间")
+                    .transition(.opacity)
+                }
+            }
+            .frame(height: 48)
+            .background(Palette.bg, in: RoundedRectangle(cornerRadius: Metrics.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Metrics.controlRadius).strokeBorder(Palette.line, lineWidth: 1))
+        }
+    }
+
+    /// Tomorrow 10:00 in the project's time zone.
+    private var defaultStart: Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        return cal.date(bySettingHour: 10, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    // MARK: 保存
+
+    private func save() {
+        guard !saving else { return }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            focus = .name
+            return
+        }
+        // A keyword still in the field counts.
+        if let t = draft.text {
+            watch.addKeyword(t)
+            draft.text = nil
+        }
+        saving = true
+        Task {
+            defer { saving = false }
+            // The task first: the watch needs the start time on the server.
+            guard await level.update(task.id, name: name, place: place, location: picked, startsAt: startsAt)
+            else { return }
+            watch.startsAt = startsAt
+            if watchOn && watch.canEnable {
+                await watch.save()
+            } else if watch.isWatching {
+                await watch.disable()
+            }
+            if let notice = watch.notice {
+                level.notice = notice
+                return
+            }
+            if watch.view != nil { level.setWatch(task.id, watch.badge) }
+            onClose()
+            await plan.watchChanged()
+        }
+    }
+}

@@ -123,12 +123,25 @@
 - **新增环境变量**：`WATCH_TICK_TOKEN`、`SEARCH_PROVIDER`（`fake`|`brave`）、`BRAVE_API_KEY`、`WATCH_LLM_MODEL`（默认 `gemini-2.5-flash-lite`）、`WATCH_MAX_ACTIVE`（20）、`WATCH_MONTHLY_SEARCHES`（1000）、`WATCH_MONTHLY_LLM_CALLS`（500）、`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（四个都设了才用真的）。
 - **调度脚本**：`GCP_PROJECT=... WATCH_TICK_TOKEN=... ./scripts/watch-scheduler.sh`，创建或更新任务 `takt-watch-tick`（`australia-southeast1`，`*/15 * * * *`），可重复运行。
 
+### iOS
+
+- **编辑任务**：点行里的任务名打开（`TaskEditSheet`）。只做名称、地点（沿用 新建任务 的地点联想，抽成 `PlaceField`）、开始时间（按项目时区）和监测；耗时、花费不在这里改。开始时间为空时是一个空输入框，点一下填「明天 10:00」，右侧 × 清除。
+- **保存顺序**：先 `updateTask`（只发改过的字段，清除开始时间用 `ClearableField.startsAt`），再 `WatchModel.save()`；开关关掉且原来在监测时调 `disable()`。任务没保存成功就不碰监测；监测失败时弹层不关，提示用 `WatchModel.notice`。
+- **监测区**：没有开始时间时整块 40% 透明、开关不可用；开关打开后「提前」三段和关键词才展开（高度连续变化）。关键词的虚线 ＋ 变成行内输入框，回车加入；输入框里没回车的字在保存时也算。已在监测时标题右侧有 › 进入「消息」（画布上没有，行上没有新消息时只能从这里进）。
+- **行上的标记**：有新消息显示数字（点开「消息」），暂停显示灰色暂停图标，下面有新消息显示小圆点；在监测但没有新消息时什么都不显示。Project 列表卡片有新消息时显示圆点（VoiceOver 读作卡片的值「有新消息」）。
+- **消息页**：在规划页里推入（和其他页面一样从右侧滑入）。进入就 `markSeen()`；新消息的小圆点先留 1.4 秒再淡出。返回时行上的数字、上层的圆点（`PlanModel.watchChanged()` 重新取上层）和 Project 列表（关闭项目或从查找返回时重新取列表）跟着更新。
+- **天气预警**：画布在天气卡片里有一行预警，但接口没有单独的预警字段（预警作为关键词「天气」的消息存进 `watch_items`），所以卡片里不显示预警行，预警出现在下面的消息里。
+- **数字徽标颜色**：画布用 `--accent` 配白字，对比度不够 4.5:1，代码用 `Palette.fill` / `onFill`（和其他带字的填充一致）。
+- **演示数据**：`-demo -demoWatchItem` 给 大阪 › 道顿堀 设开始时间、开监测、放一条未读消息和一份天气（`InMemoryBackend.seedDemoWatch()`），UI 测试用。
+
 ### 未验证
 
 - [ ] 真实的 Brave、Vertex（Flash-Lite 摘要质量和延迟）、WeatherKit 调用都还没跑过，只测了假提供方和手写的响应样例。
 - [ ] `scripts/watch-scheduler.sh` 没有运行过；`WATCH_TICK_TOKEN` 还没有部署到 Cloud Run。
 - [ ] WeatherKit 的密钥和 Service ID 还没创建。
 - [ ] Brave 价格来自公开博客，下单前再核对一次。
+- [ ] iOS 监测界面只在 iPhone 17 模拟器（iOS 27.2）上用演示数据测过；真实天气图标映射（WeatherKit 的 conditionCode）没对过真数据。
+- [ ] VoiceOver：消息页推入后，被盖住的规划页仍会被 UI 测试找到（`accessibilityHidden` 对它似乎不起作用），需要用 VoiceOver 实际确认。
 
 ## 设计流程
 

@@ -87,6 +87,16 @@ public final class PlanModel {
         }
     }
 
+    /// 监测 for a task on the current level (编辑任务, 消息).
+    public func watchModel(for task: TaskSummary) -> WatchModel {
+        WatchModel(backend: backend, taskId: task.id, startsAt: task.startsAt)
+    }
+
+    /// A watch changed on the current level: the levels above show 「下面有新消息」 dots, so they load again.
+    public func watchChanged() async {
+        for id in path.dropLast() { await models[id]?.refresh() }
+    }
+
     /// Enter a child task's level ("N 项 ›"). Unsaved drags on the level being left are dropped.
     public func open(_ taskId: String) {
         current.cancel()
@@ -157,6 +167,13 @@ public final class AppModel {
     public func closeProject(animation: Animation? = nil) {
         open?.current.cancel()
         withAnimation(animation) { open = nil }
+        Task { await refreshNews(animation: animation) }
+    }
+
+    /// The list again, quietly: a project's 「有新消息」 dot may have changed while it was open.
+    public func refreshNews(animation: Animation? = nil) async {
+        guard let list = try? await backend.projects() else { return }
+        withAnimation(animation) { projects = list }
     }
 
     /// Creates at the top of the list. Returns the project, or nil (with a notice) on failure.

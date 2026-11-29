@@ -12,6 +12,17 @@ public struct PlanScreen: View {
     @State private var adding = false
     /// Bottom edge (global) of the 「移到「父任务」」 zone while it shows.
     @State private var upZoneBottom: CGFloat?
+    /// 编辑任务 is up for this task.
+    @State private var editing: TaskSummary?
+    /// 消息 is pushed over the level.
+    @State private var messages: Messages?
+    @State private var width: CGFloat = 390
+
+    struct Messages: Identifiable {
+        let task: TaskSummary
+        let watch: WatchModel
+        var id: String { task.id }
+    }
 
     public init(plan: PlanModel, theme: Binding<ThemeChoice>, onExit: (() -> Void)? = nil) {
         self.plan = plan
@@ -25,10 +36,30 @@ public struct PlanScreen: View {
     private var level: LevelModel { plan.current }
 
     public var body: some View {
+        ZStack {
+            planContent
+                .overlay {
+                    Color.black
+                        .opacity(messages != nil ? 0.18 : 0)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
+                .offset(x: messages != nil && !reduce ? -width * 0.28 : 0)
+                .allowsHitTesting(messages == nil)
+                .accessibilityHidden(messages != nil)
+            messagesLayer
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .animation(reduce ? Motion.fade : Motion.push, value: messages?.id)
+    }
+
+    private var planContent: some View {
         VStack(spacing: 0) {
             header
             ZStack {
-                LevelList(model: level, plan: plan, adding: $adding, onOpen: open, overUpZone: overUpZone)
+                LevelList(
+                    model: level, plan: plan, adding: $adding, onOpen: open, overUpZone: overUpZone,
+                    onEdit: edit, onMessages: { showMessages($0, plan.watchModel(for: $0)) })
                     .id(level.taskId)
                     .transition(navTransition)
             }
@@ -39,9 +70,42 @@ public struct PlanScreen: View {
         .overlay(alignment: .bottomTrailing) { AddButton(hidden: level.isEditing || adding) { add() } }
         .overlay(alignment: .bottom) { SaveBar(model: level) }
         .overlay { NewTaskSheet(model: level, isPresented: $adding) }
+        .overlay { TaskEditSheet(plan: plan, level: level, task: $editing, onMessages: showMessages) }
         .overlay { nestConfirm }
         .overlay(alignment: .top) { NoticeToast(model: level) }
         .task(id: level.taskId) { if level.level == nil, level.status != .loading { await level.load() } }
+    }
+
+    // MARK: 监测
+
+    @ViewBuilder private var messagesLayer: some View {
+        if let m = messages {
+            WatchScreen(
+                task: m.task, watch: m.watch, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
+                onBack: closeMessages)
+            .background(Palette.bg.ignoresSafeArea())
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.12), radius: 15, x: -10)
+            .transition(reduce ? .opacity : .move(edge: .trailing))
+            .zIndex(1)
+        }
+    }
+
+    private func edit(_ task: TaskSummary) {
+        withAnimation(reduce ? Motion.fade : Motion.sheet) { editing = task }
+    }
+
+    private func showMessages(_ task: TaskSummary, _ watch: WatchModel) {
+        messages = Messages(task: task, watch: watch)
+    }
+
+    /// Back from 消息: the row's pill and the dots above follow what was read.
+    private func closeMessages() {
+        guard let m = messages else { return }
+        messages = nil
+        let level = level
+        if m.watch.view != nil { level.setWatch(m.task.id, m.watch.badge) }
+        Task { await plan.watchChanged() }
     }
 
     // MARK: 调整从属关系
@@ -170,6 +234,8 @@ struct LevelList: View {
     let onOpen: (String) -> Void
     /// Whether a finger at this global y is over the 「移到「父任务」」 zone.
     var overUpZone: (CGFloat) -> Bool = { _ in false }
+    var onEdit: (TaskSummary) -> Void = { _ in }
+    var onMessages: (TaskSummary) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduce
     /// The finger has moved since touch-down in this drag. Until then the up zone doesn't count: the handle
     /// takes touches at once, and a tap on a handle near the top must not move the task up a level.
@@ -281,6 +347,8 @@ struct LevelList: View {
                         Motion.with(Motion.settle, reduce: reduce) { swiped = open ? task.id : nil }
                     },
                     onDelete: { delete(task.id) },
+                    onEdit: { if !closeSwipe() { onEdit(task) } },
+                    onMessages: { if !closeSwipe() { onMessages(task) } },
                     onDragChanged: { dy, y in
                         if swiped != nil { swiped = nil }
                         if model.drag == nil {

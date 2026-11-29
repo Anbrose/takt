@@ -39,6 +39,9 @@ public final class WatchModel {
 
     public var isWatching: Bool { view?.watch != nil }
 
+    /// The row badge as the level would now send it (nil = not watching).
+    public var badge: WatchBadge? { view?.watch.map { WatchBadge(newCount: newCount, paused: $0.paused) } }
+
     public func load() async {
         notice = nil
         error = nil

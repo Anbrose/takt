@@ -173,4 +173,16 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         #expect(m.view == nil)
         #expect(m.notice != nil)
     }
+
+    @Test func badgeFollowsTheWatch() async throws {
+        let (m, b, osaka) = try await loaded()
+        #expect(m.badge == nil)
+        await m.save()
+        #expect(m.badge == WatchBadge(newCount: 0, paused: false))
+        await b.addWatchItem(taskId: osaka, keyword: "大阪府", summary: "s", url: "https://a.example/", source: "a.example")
+        await m.load()
+        #expect(m.badge?.newCount == 1)
+        await m.markSeen()
+        #expect(m.badge?.newCount == 0)
+    }
 }

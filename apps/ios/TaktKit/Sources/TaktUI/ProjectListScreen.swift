@@ -236,6 +236,14 @@ struct ProjectListScreen: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentTransition(.opacity)
+                // 有新消息: a task inside has unseen news. Fades; the width follows.
+                Circle()
+                    .fill(Palette.accent)
+                    .frame(width: 8, height: 8)
+                    .opacity(p.watchNews ? 1 : 0)
+                    .frame(width: p.watchNews ? 8 : 0)
+                    .animation(reduce ? Motion.fade : Motion.settle, value: p.watchNews)
+                    .accessibilityHidden(true)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Palette.muted)
@@ -252,6 +260,7 @@ struct ProjectListScreen: View {
             Button("重命名", systemImage: "pencil") { show(.rename(p)) }
             Button("删除", systemImage: "trash", role: .destructive) { deleting = p }
         }
+        .accessibilityValue(p.watchNews ? "有新消息" : "")
         .accessibilityIdentifier("project.\(p.name)")
     }
 

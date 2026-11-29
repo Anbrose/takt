@@ -6,7 +6,7 @@ import TaktAPI
 import TaktNotes
 
 /// Entry view for the app target. Picks the backend from the launch environment:
-/// - `-demo` launch argument → in-memory 日本旅行 sample, no server needed
+/// - `-demo` launch argument → in-memory 日本旅行 sample, no server needed (`-demoWatchItem` adds a watch with news)
 /// - `TAKT_API_URL` environment variable → that server (Xcode scheme / simctl)
 /// - `TaktAPIURL` in Info.plist, set at build time from the `TAKT_API_URL` build setting
 ///   (so a device build launched from the home screen still finds the Mac on the LAN)
@@ -56,6 +56,8 @@ public struct AppRoot: View {
             // -demo: offline sample data (deterministic for UI tests).
             if demo {
                 let sample = await InMemoryBackend.sample()
+                // -demoWatchItem: a watched task with news (监测 UI tests).
+                if info.arguments.contains("-demoWatchItem") { await sample.seedDemoWatch() }
                 // The 「长按拖到项目」 tip shows again on every demo launch.
                 UserDefaults.standard.removeObject(forKey: "notes.dragTipDone")
                 if #available(iOS 26, macOS 26, *) { notes = DemoNotes.model(backend: sample) }

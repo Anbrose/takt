@@ -55,6 +55,7 @@ public actor InMemoryBackend: TaktBackend {
         var keywords: [String]
         /// Newest first.
         var items: [WatchItem] = []
+        var weather: WatchWeather?
     }
 
     /// Segments that were given an upload ticket (the server only completes uploaded audio).
@@ -628,6 +629,12 @@ public actor InMemoryBackend: TaktBackend {
         watches[taskId]!.items.insert(item, at: 0)
     }
 
+    /// Test / demo hook: the tick's latest forecast for a watched task. No-op without a watch.
+    public func setWatchWeather(taskId: String, _ weather: WatchWeather?) {
+        guard watches[taskId] != nil else { return }
+        watches[taskId]!.weather = weather
+    }
+
     private func watchView(_ taskId: String) throws -> WatchView {
         guard let node = nodes[taskId] else { throw notFound }
         let presets = presetKeywords(taskId)
@@ -636,7 +643,7 @@ public actor InMemoryBackend: TaktBackend {
         return WatchView(
             watch: TaskWatch(
                 lead: w.lead, keywords: w.keywords, active: next != nil, paused: false, nextCheckAt: next,
-                lastCheckedAt: nil, weather: nil, items: w.items),
+                lastCheckedAt: nil, weather: w.weather, items: w.items),
             presetKeywords: presets)
     }
 
@@ -824,6 +831,24 @@ extension InMemoryBackend {
                     lng: 140.7044, prerequisites: [("购买缆车票", .onsite)])
         await b.seedKyotoNote()
         return b
+    }
+
+    /// Demo (`-demoWatchItem`): 大阪 › 道顿堀 starts 12月20日 19:00 and is watched; the tick found a forecast and
+    /// one unseen item.
+    public func seedDemoWatch() async {
+        guard let id = nodes.first(where: { $0.value.summary.name == "道顿堀" })?.key else { return }
+        let tz = TimeZone(identifier: "Asia/Shanghai")!
+        let startsAt = DateComponents(
+            calendar: Calendar(identifier: .gregorian), timeZone: tz, year: 2026, month: 12, day: 20, hour: 19
+        ).date!
+        nodes[id]!.summary.startsAt = startsAt
+        _ = try? await putWatch(id, lead: ._1m, keywords: ["道顿堀", "天气"])
+        setWatchWeather(taskId: id, WatchWeather(
+            asOf: Date(), at: startsAt, temperatureC: 4, precipitationChance: 0.7, conditionCode: "Rain",
+            attributionUrl: "https://developer.apple.com/weatherkit/data-source-attribution/"))
+        addWatchItem(
+            taskId: id, keyword: "道顿堀", summary: "道顿堀戎桥周边 12 月 20 日晚举行跨年倒数活动，部分道路临时管制。",
+            url: "https://www.nhk.or.jp/", source: "nhk.or.jp", publishedAt: Date().addingTimeInterval(-2 * 3600))
     }
 
     /// The spike's 京都 conversation: (start ms, speaker, text), about 6 s per line.

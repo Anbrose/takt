@@ -24,6 +24,10 @@ struct TaskRow: View {
     /// Horizontal swipe on the card: left (true) shows 删除, right (false) hides it.
     var onSwipe: (_ open: Bool) -> Void = { _ in }
     var onDelete: () -> Void = {}
+    /// The name: opens 编辑任务.
+    var onEdit: () -> Void = {}
+    /// The new-news pill: opens 消息.
+    var onMessages: () -> Void = {}
     /// Drag handle callbacks; `offset` is the finger's vertical travel since touch-down, `y` where it is now
     /// (global).
     let onDragChanged: (_ offset: CGFloat, _ y: CGFloat) -> Void
@@ -38,7 +42,15 @@ struct TaskRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(number).").foregroundStyle(Palette.muted).fontWeight(.medium)
-                    Text(task.name).frame(maxWidth: .infinity, alignment: .leading)
+                    // A tap, not a Button: a Button here would swallow the card's 左滑.
+                    Text(task.name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onEdit)
+                        .accessibilityElement()
+                        .accessibilityLabel("编辑：\(task.name)")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { onEdit() }
                     Text(leg)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Palette.muted)
@@ -62,6 +74,8 @@ struct TaskRow: View {
                     .accessibilityHidden(compact)
             }
             .padding(.vertical, 10)
+
+            WatchBadgeView(task: task, onMessages: onMessages)
 
             DragHandle(
                 label: task.name,
@@ -159,6 +173,68 @@ struct TaskRow: View {
                 }
         }
     }
+}
+
+/// 监测 on a row: a count pill for unseen news (tap → 消息), a grey pause icon when paused, or a small dot when
+/// a task below has news. Nothing while watching without news. Each one fades in and out; the width follows.
+struct WatchBadgeView: View {
+    let task: TaskSummary
+    let onMessages: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private enum Kind: Equatable { case none, count(Int), paused, below }
+
+    private var kind: Kind {
+        if let w = task.watch, w.newCount > 0 { return .count(w.newCount) }
+        if task.watch?.paused == true { return .paused }
+        if task.watchBelow { return .below }
+        return .none
+    }
+
+    var body: some View {
+        ZStack {
+            switch kind {
+            case .count(let n):
+                Button(action: onMessages) {
+                    Text("\(n)")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.onFill)
+                        .contentTransition(.numericText())
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .background(Palette.fill, in: Capsule())
+                        .frame(minWidth: Metrics.hit, minHeight: Metrics.hit)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(n) 条新消息")
+                .transition(appear)
+            case .paused:
+                Image(systemName: "pause.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Palette.muted)
+                    .frame(width: Metrics.hit, height: Metrics.hit)
+                    .accessibilityElement()
+                    .accessibilityLabel("监测已暂停")
+                    .accessibilityAddTraits(.isImage)
+                    .transition(appear)
+            case .below:
+                Circle()
+                    .fill(Palette.accent)
+                    .frame(width: 8, height: 8)
+                    .frame(width: 24, height: Metrics.hit)
+                    .accessibilityElement()
+                    .accessibilityLabel("有新消息")
+                    .accessibilityAddTraits(.isImage)
+                    .transition(appear)
+            case .none:
+                EmptyView()
+            }
+        }
+        .animation(reduce ? Motion.fade : Motion.settle, value: kind)
+    }
+
+    private var appear: AnyTransition { reduce ? .opacity : .scale(scale: 0.94).combined(with: .opacity) }
 }
 
 /// 三横把手: press and drag to reorder. Also adjustable with VoiceOver and the arrow keys.
