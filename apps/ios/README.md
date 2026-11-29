@@ -32,3 +32,13 @@ xcodebuild test -project Takt.xcodeproj -scheme Takt \
 ## API 客户端
 
 `TaktKit/Sources/TaktAPI/openapi.json` 由仓库根目录的 `pnpm openapi` 写入（和 `packages/contract/openapi.json` 是同一份）。`pnpm test` 会检查这两份是否最新。改了接口之后重新生成，再构建 iOS 即可。
+
+## TestFlight
+
+改动了 `apps/ios/**` 的提交 merge 到 main 后，`.github/workflows/ios-testflight.yml` 会做三件事：先跑 `swift test`，再用 Release 配置 archive，最后上传到 TestFlight。
+
+- Release 构建会把 `TAKT_API_URL` 设为 `https://api.takt.pigdogie.com.au`，Debug 构建不变。
+- build number 取 GitHub 的 `run_number`，每次构建自动加一。发新版本时手动改 `MARKETING_VERSION`。
+- 签名用 App Store Connect API Key（Admin 角色），由 Xcode 在云端自动签名，不需要手动管理证书。
+- 需要在 repo 里配置这几个 secret：`ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_KEY_P8`（.p8 文件做 base64 编码后的内容）、`APPLE_TEAM_ID`。
+- 在 Actions 页面可以手动触发（workflow_dispatch）。
