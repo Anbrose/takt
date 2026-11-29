@@ -5,6 +5,7 @@ import { runView, type OwnedPrerequisite, type RunStep, type TaskNode } from '@t
 import type { Db } from '../db/client.ts';
 import { tasks } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
+import { refreshProject, type WatchCtx } from '../services/watch-view.ts';
 import { assertProject, loadTask, loadTree, type ProjectTree } from '../services/tree.ts';
 
 const crumb = (t: TaskNode) => ({ id: t.id, name: t.name });
@@ -57,7 +58,7 @@ export function runState(tree: ProjectTree) {
   };
 }
 
-export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
+export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
   route(app, owner, routes.getRun, async ({ owner, params }) => {
     await assertProject(db, owner, params.projectId);
     return runState(await loadTree(db, params.projectId));
@@ -72,6 +73,8 @@ export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
       .update(tasks)
       .set({ completedAt: done ? (task.row.completedAt ?? new Date()) : null })
       .where(eq(tasks.id, taskId));
+    // Completion is derived upwards, so ancestors' watches can change too.
+    await refreshProject(db, tree.projectId, ctx.now());
     task.node.completed = done;
     return runState(tree);
   };
@@ -86,6 +89,7 @@ export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
   route(app, owner, routes.resetRun, async ({ owner, params }) => {
     await assertProject(db, owner, params.projectId);
     await db.update(tasks).set({ completedAt: null }).where(eq(tasks.projectId, params.projectId));
+    await refreshProject(db, params.projectId, ctx.now());
     return runState(await loadTree(db, params.projectId));
   });
 }

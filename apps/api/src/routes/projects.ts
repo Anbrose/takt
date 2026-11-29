@@ -5,6 +5,7 @@ import type { Db } from '../db/client.ts';
 import { projects, tasks } from '../db/schema.ts';
 import { route, type ResolveOwner } from '../http.ts';
 import type { Loaded } from '../services/tree.ts';
+import { projectsWithNews, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 import { assertProject, loadTree, projectOut, summaryOf } from '../services/tree.ts';
 
 export async function createProject(
@@ -31,11 +32,13 @@ export async function createProject(
   });
 }
 
-function treeTask(l: Loaded) {
-  return { ...summaryOf(l), parentId: l.row.parentId, position: l.row.position };
+function treeTask(l: Loaded, badges: Awaited<ReturnType<typeof treeBadges>>) {
+  return { ...summaryOf(l, badges), parentId: l.row.parentId, position: l.row.position };
 }
 
-export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
+export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
+  const hasNews = async (owner: string, projectId: string) => (await projectsWithNews(db, owner)).has(projectId);
+
   route(app, owner, routes.listProjects, async ({ owner }) => {
     const rows = await db
       .select({ p: projects, rootTaskId: tasks.id })
@@ -43,7 +46,8 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner)
       .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId)))
       .where(eq(projects.ownerId, owner))
       .orderBy(desc(projects.createdAt), desc(projects.id));
-    return { projects: rows.map((r) => projectOut(r.p, r.rootTaskId)) };
+    const news = await projectsWithNews(db, owner);
+    return { projects: rows.map((r) => projectOut(r.p, r.rootTaskId, news.has(r.p.id))) };
   });
 
   route(app, owner, routes.createProject, async ({ owner, body }) =>
@@ -52,34 +56,35 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner)
 
   route(app, owner, routes.getProject, async ({ owner, params }) => {
     const { p, rootTaskId } = await assertProject(db, owner, params.projectId);
-    return projectOut(p, rootTaskId);
+    return projectOut(p, rootTaskId, await hasNews(owner, p.id));
   });
 
   route(app, owner, routes.getProjectTree, async ({ owner, params }) => {
     const { p, rootTaskId } = await assertProject(db, owner, params.projectId);
     const tree = await loadTree(db, p.id);
+    const badges = await treeBadges(db, tree, ctx);
     // Parent-first: breadth-first from the root, siblings by position (children are already ordered).
     const out: ReturnType<typeof treeTask>[] = [];
     for (let queue = [tree.root]; queue.length; ) {
       const next = [];
       for (const l of queue) {
-        out.push(treeTask(l));
+        out.push(treeTask(l, badges));
         next.push(...l.node.children.map((c) => tree.byId.get(c.id)!));
       }
       queue = next;
     }
-    return { project: projectOut(p, rootTaskId), tasks: out };
+    return { project: projectOut(p, rootTaskId, await hasNews(owner, p.id)), tasks: out };
   });
 
   route(app, owner, routes.updateProject, async ({ owner, params, body }) => {
     const { p, rootTaskId } = await assertProject(db, owner, params.projectId);
-    return db.transaction(async (tx) => {
+    const updated = await db.transaction(async (tx) => {
       const set = {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.currency !== undefined ? { currency: body.currency } : {}),
         ...(body.timeZone !== undefined ? { timeZone: body.timeZone } : {}),
       };
-      const [updated] = await tx.update(projects).set(set).where(eq(projects.id, p.id)).returning();
+      const [row] = await tx.update(projects).set(set).where(eq(projects.id, p.id)).returning();
       if (body.name !== undefined) {
         // The hidden root task mirrors the project name (it shows as the run-mode path).
         await tx
@@ -87,8 +92,9 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner)
           .set({ name: body.name, short: body.name })
           .where(and(eq(tasks.projectId, p.id), isNull(tasks.parentId)));
       }
-      return projectOut(updated!, rootTaskId);
+      return row!;
     });
+    return projectOut(updated, rootTaskId, await hasNews(owner, p.id));
   });
 
   route(app, owner, routes.deleteProject, async ({ owner, params }) => {

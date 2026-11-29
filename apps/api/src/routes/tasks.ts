@@ -5,8 +5,9 @@ import type { Db } from '../db/client.ts';
 import { tasks } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
 import { loadTask, summaryOf } from '../services/tree.ts';
+import { refreshNextCheck, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 
-export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
+export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
   route(app, owner, routes.updateTask, async ({ owner, params, body }) => {
     const { task } = await loadTask(db, owner, params.taskId);
     if (task.parent === null) {
@@ -31,6 +32,8 @@ export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
     }
     if (body.startsAt !== undefined) set.startsAt = body.startsAt ? new Date(body.startsAt) : null;
     if (Object.keys(set).length > 0) await db.update(tasks).set(set).where(eq(tasks.id, task.row.id));
-    return summaryOf((await loadTask(db, owner, params.taskId)).task);
+    if (body.startsAt !== undefined) await refreshNextCheck(db, task.row.id, ctx.now());
+    const { tree, task: after } = await loadTask(db, owner, params.taskId);
+    return summaryOf(after, await treeBadges(db, tree, ctx));
   });
 }

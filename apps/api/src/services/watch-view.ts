@@ -1,0 +1,167 @@
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import type { z } from 'zod';
+import type { WatchBadge, WatchView } from '@takt/contract';
+import { config } from '../config.ts';
+import type { Db } from '../db/client.ts';
+import { projects, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
+import { monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
+import { loadTask, loadTree, type ProjectTree } from './tree.ts';
+
+export interface WatchLimits {
+  /** Watches enabled at once per owner. */
+  maxActive: number;
+  monthlySearches: number;
+  monthlyLlmCalls: number;
+}
+
+export const defaultWatchLimits = (): WatchLimits => ({
+  maxActive: config.watchMaxActive,
+  monthlySearches: config.watchMonthlySearches,
+  monthlyLlmCalls: config.watchMonthlyLlmCalls,
+});
+
+type Badge = z.infer<typeof WatchBadge>;
+
+/** Either monthly watch budget (searches, LLM calls) is spent for `owner`. */
+export async function isPaused(
+  db: Db,
+  owner: string,
+  now: Date,
+  limits: WatchLimits = defaultWatchLimits(),
+): Promise<boolean> {
+  const [u] = await db
+    .select()
+    .from(watchUsage)
+    .where(and(eq(watchUsage.ownerId, owner), eq(watchUsage.month, monthOf(now))));
+  return !!u && (u.searches >= limits.monthlySearches || u.llmCalls >= limits.monthlyLlmCalls);
+}
+
+/** Writes the watch's `next_check_at` from the task's current startsAt / completion. No-op without a watch. */
+export async function refreshNextCheck(db: Db, taskId: string, now: Date): Promise<void> {
+  const [hit] = await db
+    .select({ projectId: tasks.projectId })
+    .from(taskWatches)
+    .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .where(eq(taskWatches.taskId, taskId));
+  if (hit) await refreshTree(db, await loadTree(db, hit.projectId), now, [taskId]);
+}
+
+/** refreshNextCheck for every watched task of a project (completion is derived, so one change can move many). */
+export async function refreshProject(db: Db, projectId: string, now: Date): Promise<void> {
+  const watched = await db
+    .select({ taskId: taskWatches.taskId })
+    .from(taskWatches)
+    .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .where(eq(tasks.projectId, projectId));
+  if (watched.length === 0) return;
+  await refreshTree(
+    db,
+    await loadTree(db, projectId),
+    now,
+    watched.map((w) => w.taskId),
+  );
+}
+
+async function refreshTree(db: Db, tree: ProjectTree, now: Date, taskIds: string[]) {
+  const rows = await db.select().from(taskWatches).where(inArray(taskWatches.taskId, taskIds));
+  for (const w of rows) {
+    const l = tree.byId.get(w.taskId);
+    if (!l) continue;
+    const next = nextCheckAt(now, l.row.startsAt, w.lead, l.node.completed);
+    if ((next?.getTime() ?? null) !== (w.nextCheckAt?.getTime() ?? null)) {
+      await db.update(taskWatches).set({ nextCheckAt: next }).where(eq(taskWatches.taskId, w.taskId));
+    }
+  }
+}
+
+/** Badges of the watched tasks among `taskIds` (unwatched ids are absent). */
+export async function badgesFor(
+  db: Db,
+  taskIds: string[],
+  now: Date = new Date(),
+  limits: WatchLimits = defaultWatchLimits(),
+): Promise<Map<string, Badge>> {
+  const out = new Map<string, Badge>();
+  if (taskIds.length === 0) return out;
+  const rows = await db
+    .select({
+      taskId: taskWatches.taskId,
+      owner: projects.ownerId,
+      newCount: sql<number>`(select count(*)::int from ${watchItems} where ${watchItems.taskId} = ${taskWatches.taskId} and ${watchItems.foundAt} > ${taskWatches.lastViewedAt})`,
+    })
+    .from(taskWatches)
+    .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(inArray(taskWatches.taskId, taskIds));
+  const paused = new Map<string, boolean>();
+  for (const r of rows) {
+    if (!paused.has(r.owner)) paused.set(r.owner, await isPaused(db, r.owner, now, limits));
+    out.set(r.taskId, { newCount: Number(r.newCount), paused: paused.get(r.owner)! });
+  }
+  return out;
+}
+
+/** Ids of the owner's projects with unseen watch news. */
+export async function projectsWithNews(db: Db, owner: string): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ projectId: tasks.projectId })
+    .from(watchItems)
+    .innerJoin(taskWatches, eq(taskWatches.taskId, watchItems.taskId))
+    .innerJoin(tasks, eq(tasks.id, watchItems.taskId))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(projects.ownerId, owner), gt(watchItems.foundAt, taskWatches.lastViewedAt)));
+  return new Set(rows.map((r) => r.projectId));
+}
+
+/** The WatchView of a task the owner may access (404 otherwise). */
+export async function watchView(
+  db: Db,
+  owner: string,
+  taskId: string,
+  now: Date,
+  limits: WatchLimits = defaultWatchLimits(),
+): Promise<z.input<typeof WatchView>> {
+  const { task } = await loadTask(db, owner, taskId);
+  const presets = presetKeywords(task);
+  const [w] = await db.select().from(taskWatches).where(eq(taskWatches.taskId, taskId));
+  if (!w) return { watch: null, presetKeywords: presets };
+  const items = await db
+    .select()
+    .from(watchItems)
+    .where(eq(watchItems.taskId, taskId))
+    .orderBy(desc(watchItems.foundAt), desc(watchItems.id));
+  return {
+    watch: {
+      lead: w.lead,
+      keywords: w.keywords,
+      active: nextCheckAt(now, task.row.startsAt, w.lead, task.node.completed) !== null,
+      paused: await isPaused(db, owner, now, limits),
+      nextCheckAt: w.nextCheckAt?.toISOString() ?? null,
+      lastCheckedAt: w.lastCheckedAt?.toISOString() ?? null,
+      weather: w.weather ?? null,
+      items: items.map((i) => ({
+        id: i.id,
+        keyword: i.keyword,
+        summary: i.summary,
+        url: i.url,
+        source: i.source,
+        publishedAt: i.publishedAt?.toISOString() ?? null,
+        foundAt: i.foundAt.toISOString(),
+        isNew: i.foundAt > w.lastViewedAt,
+      })),
+    },
+    presetKeywords: presets,
+  };
+}
+
+/** What badge-reading routes need: the clock and the caps. */
+export interface WatchCtx {
+  now: () => Date;
+  limits: WatchLimits;
+}
+
+export const defaultWatchCtx = (): WatchCtx => ({ now: () => new Date(), limits: defaultWatchLimits() });
+
+/** Badges for every task of a loaded tree (one query per tree). */
+export const treeBadges = (db: Db, tree: ProjectTree, ctx: WatchCtx = defaultWatchCtx()) =>
+  badgesFor(db, [...tree.byId.keys()], ctx.now(), ctx.limits);

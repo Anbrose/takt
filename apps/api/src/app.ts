@@ -12,6 +12,8 @@ import { runRoutes } from './routes/run.ts';
 import { searchRoutes } from './routes/search.ts';
 import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
 import { taskRoutes } from './routes/tasks.ts';
+import { watchRoutes } from './routes/watch.ts';
+import { defaultWatchLimits, type WatchLimits } from './services/watch-view.ts';
 import { createFx, httpFetcher, type Fx } from './services/fx.ts';
 
 /** Single-user until accounts land: every request acts as this owner. */
@@ -25,6 +27,8 @@ export interface AppOptions {
   audioStore?: AudioStore;
   extractor?: Extractor;
   limits?: ExtractLimits;
+  watchLimits?: WatchLimits;
+  now?: () => Date;
 }
 
 export function defaultExtractor(): Extractor {
@@ -47,14 +51,18 @@ export function buildApp({
   audioStore = new MemoryAudioStore(),
   extractor = defaultExtractor(),
   limits = { perNote: config.noteExtractLimit, monthlyCalls: config.llmMonthlyCalls },
+  watchLimits = defaultWatchLimits(),
+  now = () => new Date(),
 }: AppOptions) {
+  const watch = { now, limits: watchLimits };
   const app = Fastify({ logger });
   installErrorHandler(app);
   app.get('/health', async () => ({ ok: true }));
-  projectRoutes(app, db, resolveOwner);
-  levelRoutes(app, db, resolveOwner);
-  taskRoutes(app, db, resolveOwner);
-  runRoutes(app, db, resolveOwner);
+  projectRoutes(app, db, resolveOwner, watch);
+  levelRoutes(app, db, resolveOwner, watch);
+  taskRoutes(app, db, resolveOwner, watch);
+  runRoutes(app, db, resolveOwner, watch);
+  watchRoutes(app, db, resolveOwner, watch);
   searchRoutes(app, db, resolveOwner);
   noteRoutes(app, db, resolveOwner, audioStore, extractor, limits);
   fxRoutes(app, fx, resolveOwner);

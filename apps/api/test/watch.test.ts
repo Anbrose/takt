@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type DbHandle } from '../src/db/client.ts';
-import { searchCache, taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
+import { buildApp } from '../src/app.ts';
+import { projects, searchCache, taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
 import { seedTrip } from '../src/db/seed.ts';
 
 let handle: DbHandle;
@@ -40,5 +41,201 @@ describe('watch schema', () => {
 
   it('rejects an unknown lead', async () => {
     await expect(handle.db.insert(taskWatches).values({ taskId, lead: '2h' as never, keywords: [] })).rejects.toThrow();
+  });
+});
+
+describe('watch routes', () => {
+  const NOW = new Date('2026-12-01T00:00:00.000Z');
+  const DAY = 86_400_000;
+  let app: ReturnType<typeof buildApp>;
+  let ids: Map<string, string>;
+  let project: { id: string; rootTaskId: string };
+  const id = (key: string) => ids.get(key)!;
+
+  const make = (maxActive = 20) =>
+    buildApp({
+      db: handle.db,
+      now: () => NOW,
+      watchLimits: { maxActive, monthlySearches: 1000, monthlyLlmCalls: 500 },
+    });
+
+  beforeEach(async () => {
+    await handle.db.delete(projects);
+    ({ ids, project } = await seedTrip(handle.db, 'local'));
+    app = make();
+  });
+  afterEach(async () => {
+    await app.close();
+  });
+
+  async function call(method: string, url: string, payload?: unknown) {
+    const res = await app.inject({
+      method: method as 'GET',
+      url,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
+    return { status: res.statusCode, body: res.json() };
+  }
+  const startAt = (taskId: string, at: Date | null) =>
+    call('PATCH', `/tasks/${taskId}`, { startsAt: at ? at.toISOString() : null });
+  const watchOf = async (taskId: string) => (await call('GET', `/tasks/${taskId}/watch`)).body;
+
+  it('suggests preset keywords without a watch', async () => {
+    const osaka = await watchOf(id('osaka'));
+    expect(osaka.watch).toBeNull();
+    expect(osaka.presetKeywords).toEqual([
+      '大阪府 · 关西',
+      '中央区 · 大阪城公园',
+      '此花区 · 樱岛',
+      '中央区 · 难波',
+      '港区 · 天保山',
+      '北区 · 梅田',
+      '浪速区 · 新世界',
+      '天气',
+    ]);
+    const bare = await call('POST', `/tasks/${project.rootTaskId}/children`, { name: '空' });
+    expect((await watchOf(bare.body.id)).presetKeywords).toEqual([]);
+  });
+
+  it('validates PUT', async () => {
+    const usj = id('usj');
+    const put = (taskId: string, body: unknown) => call('PUT', `/tasks/${taskId}/watch`, body);
+    expect(await put(usj, { lead: '1d', keywords: ['a'] })).toMatchObject({
+      status: 409,
+      body: { error: 'no_starts_at' },
+    });
+    expect((await put(project.rootTaskId, { lead: '1d', keywords: [] })).body.error).toBe('root_task');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    const eleven = Array.from({ length: 11 }, (_, i) => `k${i}`);
+    expect((await put(usj, { lead: '1d', keywords: eleven })).status).toBe(400);
+    const ok = await put(usj, { lead: '1d', keywords: [' 大阪 ', '大阪'] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.watch.keywords).toEqual(['大阪']);
+    const [row] = await handle.db.select().from(taskWatches).where(eq(taskWatches.taskId, usj));
+    expect(row!.keywords).toEqual(['大阪']);
+  });
+
+  it('follows startsAt and completion', async () => {
+    const usj = id('usj');
+    const starts = new Date(NOW.getTime() + 2 * DAY);
+    await startAt(usj, starts);
+    const on = await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['大阪'] });
+    expect(on.body.watch).toMatchObject({
+      lead: '1d',
+      active: true,
+      paused: false,
+      nextCheckAt: new Date(starts.getTime() - DAY).toISOString(),
+      lastCheckedAt: null,
+      weather: null,
+      items: [],
+    });
+
+    await startAt(usj, null);
+    expect((await watchOf(usj)).watch).toMatchObject({
+      active: false,
+      nextCheckAt: null,
+      lead: '1d',
+      keywords: ['大阪'],
+    });
+    await startAt(usj, starts);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true });
+
+    await call('POST', `/tasks/${usj}/complete`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: null });
+    await call('DELETE', `/tasks/${usj}/complete`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true });
+    await call('POST', `/tasks/${usj}/complete`);
+    await call('POST', `/projects/${project.id}/run/reset`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true });
+  });
+
+  it('re-derives completion when the tree changes', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: [] });
+    await call('POST', `/tasks/${usj}/complete`);
+    expect((await watchOf(usj)).watch.nextCheckAt).toBeNull();
+    const child = await call('POST', `/tasks/${usj}/children`, { name: '排队' });
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: expect.any(String) });
+    await call('POST', `/tasks/${child.body.id}/complete`);
+    expect((await watchOf(usj)).watch.nextCheckAt).toBeNull();
+    const other = await call('POST', `/tasks/${usj}/children`, { name: '拍照' });
+    expect((await watchOf(usj)).watch.nextCheckAt).not.toBeNull();
+    await call('DELETE', `/tasks/${other.body.id}`);
+    expect((await watchOf(usj)).watch.nextCheckAt).toBeNull();
+  });
+
+  it('caps enabled watches', async () => {
+    await app.close();
+    app = make(1);
+    const starts = new Date(NOW.getTime() + 2 * DAY);
+    for (const k of ['usj', 'castle']) await startAt(id(k), starts);
+    expect((await call('PUT', `/tasks/${id('usj')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+    expect((await call('PUT', `/tasks/${id('usj')}/watch`, { lead: '1h', keywords: [] })).status).toBe(200);
+    expect(await call('PUT', `/tasks/${id('castle')}/watch`, { lead: '1d', keywords: [] })).toMatchObject({
+      status: 409,
+      body: { error: 'watch_limit' },
+    });
+  });
+
+  it('badges new items until seen; deleting the task drops the watch', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['大阪'] });
+    await handle.db
+      .update(taskWatches)
+      .set({ lastViewedAt: new Date(NOW.getTime() - DAY) })
+      .where(eq(taskWatches.taskId, usj));
+    const item = (n: number) => ({
+      taskId: usj,
+      keyword: '大阪',
+      summary: `s${n}`,
+      url: `https://x.test/${n}`,
+      source: 'x.test',
+      foundAt: new Date(NOW.getTime() - n * 1000),
+    });
+    await handle.db.insert(watchItems).values([item(1), item(2)]);
+
+    const usjRow = async () =>
+      (await call('GET', `/tasks/${id('osaka')}/children`)).body.children.find((c: { id: string }) => c.id === usj);
+    const osakaRow = async () =>
+      (await call('GET', `/tasks/${project.rootTaskId}/children`)).body.children.find(
+        (c: { id: string }) => c.id === id('osaka'),
+      );
+    expect((await usjRow()).watch).toEqual({ newCount: 2, paused: false });
+    expect((await usjRow()).watchBelow).toBe(false);
+    expect((await osakaRow()).watch).toBeNull();
+    expect((await osakaRow()).watchBelow).toBe(true);
+    expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(true);
+    expect((await call('GET', `/projects/${project.id}`)).body.watchNews).toBe(true);
+    const tree = (await call('GET', `/projects/${project.id}/tree`)).body.tasks;
+    expect(tree.find((t: { id: string }) => t.id === usj).watch.newCount).toBe(2);
+    expect((await watchOf(usj)).watch.items.map((i: { summary: string; isNew: boolean }) => [i.summary, i.isNew])).toEqual([
+      ['s1', true],
+      ['s2', true],
+    ]);
+
+    const seen = await call('POST', `/tasks/${usj}/watch/seen`);
+    expect(seen.status).toBe(200);
+    expect(seen.body.watch.items.every((i: { isNew: boolean }) => !i.isNew)).toBe(true);
+    expect((await usjRow()).watch).toEqual({ newCount: 0, paused: false });
+    expect((await osakaRow()).watchBelow).toBe(false);
+    expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(false);
+
+    await call('DELETE', `/tasks/${usj}`);
+    expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
+    expect(await handle.db.select().from(watchItems)).toHaveLength(0);
+  });
+
+  it('reports paused when the monthly budget is spent; DELETE stops watching', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['大阪'] });
+    await handle.db.insert(watchUsage).values({ ownerId: 'local', month: '2026-12', searches: 1000 });
+    expect((await watchOf(usj)).watch.paused).toBe(true);
+    const off = await call('DELETE', `/tasks/${usj}/watch`);
+    expect(off.body.watch).toBeNull();
+    expect(off.body.presetKeywords).toEqual(['此花区 · 樱岛', '天气']);
+    expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
   });
 });

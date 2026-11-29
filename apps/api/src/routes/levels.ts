@@ -6,15 +6,17 @@ import { isPermutation, planRoute, prepList, type TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
+import { refreshProject, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 import { breadcrumb, costOf, loadTask, projectOfTask, summaryOf, type Loaded, type ProjectTree } from '../services/tree.ts';
 
-function level(tree: ProjectTree, l: Loaded) {
+async function level(db: Db, tree: ProjectTree, l: Loaded, ctx?: WatchCtx) {
+  const badges = await treeBadges(db, tree, ctx);
   return {
     projectId: tree.projectId,
     task: { id: l.node.id, name: l.node.name },
     breadcrumb: breadcrumb(l),
     version: l.row.childrenVersion,
-    children: l.node.children.map((c) => summaryOf(tree.byId.get(c.id)!)),
+    children: l.node.children.map((c) => summaryOf(tree.byId.get(c.id)!, badges)),
   };
 }
 
@@ -180,9 +182,9 @@ export async function moveTask(tx: Db, owner: string, id: string, parentId: stri
 }
 
 /** The Level response for a task, read through `db` (pass a transaction to see its writes). */
-export async function loadLevel(db: Db, owner: string, taskId: string) {
+export async function loadLevel(db: Db, owner: string, taskId: string, ctx?: WatchCtx) {
   const { tree, task } = await loadTask(db, owner, taskId);
-  return level(tree, task);
+  return level(db, tree, task, ctx);
 }
 
 function parseScope(raw: string | undefined, children: readonly TaskNode[]): string[] {
@@ -197,19 +199,22 @@ function parseScope(raw: string | undefined, children: readonly TaskNode[]): str
   return ids;
 }
 
-export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
+export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
   route(app, owner, routes.getLevel, async ({ owner, params }) => {
     const { tree, task } = await loadTask(db, owner, params.taskId);
-    return level(tree, task);
+    return level(db, tree, task, ctx);
   });
 
   route(app, owner, routes.createTask, async ({ owner, params, body }) => {
-    await projectOfTask(db, owner, params.taskId);
-    return createTask(db, params.taskId, body);
+    const projectId = await projectOfTask(db, owner, params.taskId);
+    const created = await createTask(db, params.taskId, body);
+    // A new child can un-complete its ancestors (completion is derived), so re-time their watches.
+    await refreshProject(db, projectId, ctx.now());
+    return created;
   });
 
   route(app, owner, routes.deleteTask, async ({ owner, params }) => {
-    await projectOfTask(db, owner, params.taskId);
+    const projectId = await projectOfTask(db, owner, params.taskId);
     const parentId = await db.transaction(async (tx) => {
       const [row] = await tx
         .select({ parentId: tasks.parentId })
@@ -235,8 +240,9 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
       }
       return row.parentId;
     });
+    await refreshProject(db, projectId, ctx.now());
     const { tree, task } = await loadTask(db, owner, parentId);
-    return level(tree, task);
+    return level(db, tree, task, ctx);
   });
 
   route(app, owner, routes.reorderLevel, async ({ owner, params, body }) => {
@@ -262,14 +268,15 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) {
       }
     });
     const { tree, task } = await loadTask(db, owner, params.taskId);
-    return level(tree, task);
+    return level(db, tree, task, ctx);
   });
 
   route(app, owner, routes.moveTask, async ({ owner, params, body }) => {
     const { fromId, toId } = await db.transaction((tx) =>
       moveTask(tx, owner, params.taskId, body.parentTaskId, body.beforeTaskId),
     );
-    return { from: await loadLevel(db, owner, fromId), to: await loadLevel(db, owner, toId) };
+    await refreshProject(db, await projectOfTask(db, owner, toId), ctx.now());
+    return { from: await loadLevel(db, owner, fromId, ctx), to: await loadLevel(db, owner, toId, ctx) };
   });
 
   route(app, owner, routes.getLevelPlan, async ({ owner, params, query }) => {

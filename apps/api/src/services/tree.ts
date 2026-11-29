@@ -1,4 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { z } from 'zod';
+import type { WatchBadge } from '@takt/contract';
 import type { TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
@@ -93,8 +95,13 @@ export function costOf(row: Pick<TaskRow, 'costAmount' | 'costCurrency'>) {
     : { amount: normalizeAmount(row.costAmount), currency: row.costCurrency };
 }
 
-/** The contract's TaskSummary of a loaded task. */
-export function summaryOf(l: Loaded) {
+/** Some strict descendant of `n` has unseen watch news. */
+function newsBelow(n: TaskNode, badges: Map<string, z.infer<typeof WatchBadge>>): boolean {
+  return n.children.some((c) => (badges.get(c.id)?.newCount ?? 0) > 0 || newsBelow(c, badges));
+}
+
+/** The contract's TaskSummary of a loaded task; `badges` covers the task's subtree (see badgesFor). */
+export function summaryOf(l: Loaded, badges: Map<string, z.infer<typeof WatchBadge>> = new Map()) {
   const n = l.node;
   return {
     id: n.id,
@@ -110,14 +117,14 @@ export function summaryOf(l: Loaded) {
     durationMinutes: l.row.durationMinutes,
     cost: costOf(l.row),
     startsAt: l.row.startsAt?.toISOString() ?? null,
-    watch: null,
-    watchBelow: false,
+    watch: badges.get(n.id) ?? null,
+    watchBelow: badges.size > 0 && newsBelow(n, badges),
   };
 }
 
 export type ProjectRow = typeof projects.$inferSelect;
 
-export function projectOut(p: ProjectRow, rootTaskId: string) {
+export function projectOut(p: ProjectRow, rootTaskId: string, watchNews = false) {
   return {
     id: p.id,
     name: p.name,
@@ -125,7 +132,7 @@ export function projectOut(p: ProjectRow, rootTaskId: string) {
     currency: p.currency,
     timeZone: p.timeZone,
     createdAt: p.createdAt.toISOString(),
-    watchNews: false,
+    watchNews,
   };
 }
 
