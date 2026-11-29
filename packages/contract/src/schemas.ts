@@ -15,6 +15,17 @@ export const Prerequisite = z
   .object({ id: z.uuid(), action: z.string(), urgency: Urgency, done: z.boolean() })
   .meta({ id: 'Prerequisite' });
 
+const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
+
+const TIME_ZONES = new Set<string>([...Intl.supportedValuesOf('timeZone'), 'UTC']);
+const TimeZone = z.string().refine((z) => TIME_ZONES.has(z), { message: 'Unknown IANA time zone' });
+
+const StartsAt = z.iso.datetime({ offset: true });
+
+export const Money = z
+  .object({ amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/), currency: CurrencyCode })
+  .meta({ id: 'Money', description: 'amount is a decimal string (no float rounding), at most 2 decimals.' });
+
 export const TaskSummary = z
   .object({
     id: z.uuid(),
@@ -24,9 +35,15 @@ export const TaskSummary = z
     address: z.string(),
     lat: Lat.nullable(),
     lng: Lng.nullable(),
+    /** Leaf: done. Parent: all children done. */
     completed: z.boolean(),
     prerequisites: z.array(Prerequisite),
     childCount: z.int().min(0),
+    /** Own duration (leaf only; a parent's is derived from its children). */
+    durationMinutes: z.int().min(0).nullable(),
+    cost: Money.nullable(),
+    /** Fixed start instant (UTC); null = follows the previous task. */
+    startsAt: StartsAt.nullable(),
   })
   .meta({
     id: 'TaskSummary',
@@ -34,10 +51,22 @@ export const TaskSummary = z
       'One row of a level list. lat/lng null = 未定位. place + address identify the spot for map apps.',
   });
 
+export const TreeTask = TaskSummary.extend({ parentId: z.uuid().nullable(), position: z.int().min(0) }).meta({
+  id: 'TreeTask',
+  description: 'A task with its place in the tree.',
+});
+
 export const Crumb = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'Crumb' });
 
 export const Project = z
-  .object({ id: z.uuid(), name: z.string(), rootTaskId: z.uuid(), createdAt: z.iso.datetime() })
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    rootTaskId: z.uuid(),
+    currency: CurrencyCode,
+    timeZone: z.string(),
+    createdAt: z.iso.datetime(),
+  })
   .meta({
     id: 'Project',
     description: 'rootTaskId is the hidden top task whose children are the first level.',
@@ -45,12 +74,28 @@ export const Project = z
 
 export const ProjectList = z.object({ projects: z.array(Project) }).meta({ id: 'ProjectList' });
 
+export const ProjectTree = z
+  .object({ project: Project, tasks: z.array(TreeTask) })
+  .meta({
+    id: 'ProjectTree',
+    description: 'Every task of a project (root included), parent-first then by position.',
+  });
+
 export const CreateProject = z
-  .object({ name: z.string().trim().min(1).max(200) })
-  .meta({ id: 'CreateProject' });
+  .object({
+    name: z.string().trim().min(1).max(200),
+    currency: CurrencyCode.optional(),
+    timeZone: TimeZone.optional(),
+  })
+  .meta({ id: 'CreateProject', description: 'currency defaults to CNY, timeZone to Asia/Shanghai.' });
 
 export const UpdateProject = z
-  .object({ name: z.string().trim().min(1).max(200) })
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    currency: CurrencyCode.optional(),
+    timeZone: TimeZone.optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Give at least one field' })
   .meta({ id: 'UpdateProject' });
 
 export const DeletedProject = z.object({ id: z.uuid() }).meta({ id: 'DeletedProject' });
@@ -80,9 +125,29 @@ export const CreateTask = z
     lat: Lat.nullable().optional(),
     lng: Lng.nullable().optional(),
     prerequisites: z.array(NewPrerequisite).max(50).optional(),
+    durationMinutes: z.int().min(0).nullable().optional(),
+    cost: Money.nullable().optional(),
+    startsAt: StartsAt.nullable().optional(),
   })
   .refine((b) => (b.lat == null) === (b.lng == null), { message: 'lat and lng must be given together' })
   .meta({ id: 'CreateTask', description: 'Appended at the end of the level. short defaults to name.' });
+
+export const UpdateTask = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    short: z.string().trim().min(1).max(40).optional(),
+    place: z.string().trim().max(200).optional(),
+    address: z.string().trim().max(300).optional(),
+    lat: Lat.nullable().optional(),
+    lng: Lng.nullable().optional(),
+    durationMinutes: z.int().min(0).nullable().optional(),
+    cost: Money.nullable().optional(),
+    startsAt: StartsAt.nullable().optional(),
+  })
+  .refine((b) => (b.lat === undefined) === (b.lng === undefined) && (b.lat == null) === (b.lng == null), {
+    message: 'lat and lng must be given together',
+  })
+  .meta({ id: 'UpdateTask', description: 'Every field optional; null clears durationMinutes, cost, startsAt, lat/lng.' });
 
 export const ReorderLevel = z
   .object({ ids: z.array(z.uuid()).max(500), version: z.int().min(0) })
@@ -325,6 +390,13 @@ export const MoveResult = z
 export const ImportResult = z.object({ level: Level, note: Note }).meta({ id: 'ImportResult' });
 
 export const DeletedNote = z.object({ id: z.uuid() }).meta({ id: 'DeletedNote' });
+export const Rates = z
+  .object({
+    base: z.string().regex(/^[A-Z]{3}$/),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    rates: z.record(z.string(), z.number()),
+  })
+  .meta({ id: 'Rates', description: 'Units of each currency per 1 unit of base; rates[base] = 1.' });
 
 export const ApiError = z
   .object({ error: z.string(), message: z.string(), issues: z.array(z.unknown()).optional() })
@@ -332,6 +404,7 @@ export const ApiError = z
 
 // Path / query parameters (flat, primitives only).
 export const ProjectParams = z.object({ projectId: z.uuid() });
+export const FxQuery = z.object({ base: z.string().regex(/^[A-Z]{3}$/) });
 export const TaskParams = z.object({ taskId: z.uuid() });
 export const PrerequisiteParams = z.object({ prerequisiteId: z.uuid() });
 export const PlanQuery = z.object({

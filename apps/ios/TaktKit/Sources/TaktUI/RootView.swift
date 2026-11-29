@@ -36,11 +36,14 @@ public struct RootView: View {
         var isNotes: Bool { if case .notes = kind { true } else { false } }
     }
 
+    /// `travel` is shared by every project; the straight-line one suits previews and tests.
     public init(
-        backend: any TaktBackend, notes: NotesModel? = nil,
+        backend: any TaktBackend,
+        travel: TravelTimes = TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil),
+        notes: NotesModel? = nil,
         allowRecording: @escaping @MainActor () async -> Bool = { true }
     ) {
-        _app = State(initialValue: AppModel(backend: backend))
+        _app = State(initialValue: AppModel(backend: backend, travel: travel))
         self.backend = backend
         self.notes = notes
         self.allowRecording = allowRecording
@@ -317,9 +320,10 @@ private struct Pushed: ViewModifier {
 
 private struct PreviewHost: View {
     @State private var backend: InMemoryBackend?
+    @State private var travel = TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
     var body: some View {
         Group {
-            if let backend { RootView(backend: backend) } else { Color.clear }
+            if let backend { RootView(backend: backend, travel: travel) } else { Color.clear }
         }
         .task { backend = await InMemoryBackend.sample() }
     }

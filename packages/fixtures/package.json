@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./japan-trip.json": "./data/japan-trip.json",
-    "./cases.json": "./data/cases.json"
+    "./cases.json": "./data/cases.json",
+    "./schedule.json": "./data/schedule.json"
   },
   "scripts": {
     "test": "true",

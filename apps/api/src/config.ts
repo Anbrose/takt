@@ -14,5 +14,6 @@ export const config = {
   llmModel: process.env.LLM_MODEL ?? 'gemini-2.5-flash',
   noteExtractLimit: Number(process.env.NOTE_EXTRACT_LIMIT ?? 10),
   llmMonthlyCalls: Number(process.env.LLM_MONTHLY_CALLS ?? 300),
+  fxUrl: process.env.FX_URL ?? 'https://api.frankfurter.dev/v1/latest',
   dataDir: process.env.PGLITE_DIR ?? fileURLToPath(new URL('../.data/pglite', import.meta.url)),
 };

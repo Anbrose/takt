@@ -71,7 +71,59 @@ export async function loadTree(db: Db, projectId: string): Promise<ProjectTree> 
     }
   }
   if (!root) throw notFound('Project');
+  // A parent is done when all its children are; leaves keep their own flag.
+  const derive = (l: Loaded): boolean => {
+    if (l.node.children.length === 0) return l.node.completed;
+    const kids = [...l.node.children].map((c) => derive(byId.get(c.id)!));
+    l.node.completed = kids.every(Boolean);
+    return l.node.completed;
+  };
+  derive(root);
   return { projectId, root, byId };
+}
+
+/** '300.00' -> '300', '12.50' -> '12.5'. */
+export function normalizeAmount(amount: string): string {
+  return amount.includes('.') ? amount.replace(/0+$/, '').replace(/\.$/, '') : amount;
+}
+
+export function costOf(row: Pick<TaskRow, 'costAmount' | 'costCurrency'>) {
+  return row.costAmount === null || row.costCurrency === null
+    ? null
+    : { amount: normalizeAmount(row.costAmount), currency: row.costCurrency };
+}
+
+/** The contract's TaskSummary of a loaded task. */
+export function summaryOf(l: Loaded) {
+  const n = l.node;
+  return {
+    id: n.id,
+    name: n.name,
+    short: n.short,
+    place: n.place,
+    address: n.address,
+    lat: n.lat,
+    lng: n.lng,
+    completed: n.completed,
+    prerequisites: n.prerequisites,
+    childCount: n.children.length,
+    durationMinutes: l.row.durationMinutes,
+    cost: costOf(l.row),
+    startsAt: l.row.startsAt?.toISOString() ?? null,
+  };
+}
+
+export type ProjectRow = typeof projects.$inferSelect;
+
+export function projectOut(p: ProjectRow, rootTaskId: string) {
+  return {
+    id: p.id,
+    name: p.name,
+    rootTaskId,
+    currency: p.currency,
+    timeZone: p.timeZone,
+    createdAt: p.createdAt.toISOString(),
+  };
 }
 
 /** Project id of a task the owner may access, or 404. */
@@ -87,7 +139,7 @@ export async function projectOfTask(db: Db, owner: string, taskId: string): Prom
 
 export async function assertProject(db: Db, owner: string, projectId: string) {
   const [hit] = await db
-    .select({ id: projects.id, name: projects.name, createdAt: projects.createdAt, rootTaskId: tasks.id })
+    .select({ p: projects, rootTaskId: tasks.id })
     .from(projects)
     .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId)))
     .where(and(eq(projects.id, projectId), eq(projects.ownerId, owner)));

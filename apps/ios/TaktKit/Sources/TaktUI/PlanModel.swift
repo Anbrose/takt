@@ -14,6 +14,8 @@ public final class PlanModel {
 
     public let project: Project
     private let backend: any TaktBackend
+    /// Times and costs for the whole project; refreshed after every change on any level.
+    public let schedule: ScheduleModel
     /// Level models by task id, kept so selection survives going back and forth.
     private var models: [String: LevelModel] = [:]
 
@@ -29,12 +31,16 @@ public final class PlanModel {
     public static let hitFlashTime: Duration = .milliseconds(1600)
 
     public init(
-        project: Project, backend: any TaktBackend,
+        project: Project, backend: any TaktBackend, travel: TravelTimes? = nil,
         pause: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.project = project
         self.backend = backend
         self.pause = pause
+        self.schedule = ScheduleModel(
+            project: project, backend: backend,
+            travel: travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
+        )
         self.path = [project.rootTaskId]
     }
 
@@ -48,6 +54,8 @@ public final class PlanModel {
     public func model(for taskId: String) -> LevelModel {
         if let m = models[taskId] { return m }
         let m = LevelModel(taskId: taskId, backend: backend, pause: pause)
+        let schedule = schedule
+        m.onChange = { await schedule.refresh() }
         // A move changes two levels; the other one may be cached here (the parent after 移到上一级, the row
         // a task was put into).
         // A level's own 「N 项」 sits on the level above it.
@@ -115,9 +123,12 @@ public final class AppModel {
     /// Short failure message for the list's toast.
     public var notice: String?
     private let backend: any TaktBackend
+    /// One cache of travel times for every project.
+    private let travel: TravelTimes
 
-    public init(backend: any TaktBackend) {
+    public init(backend: any TaktBackend, travel: TravelTimes? = nil) {
         self.backend = backend
+        self.travel = travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
     }
 
     public func start(animation: Animation? = nil) async {
@@ -135,12 +146,12 @@ public final class AppModel {
     }
 
     public func openProject(_ project: Project, animation: Animation? = nil) {
-        withAnimation(animation) { open = PlanModel(project: project, backend: backend) }
+        withAnimation(animation) { open = PlanModel(project: project, backend: backend, travel: travel) }
     }
 
     /// A plan for a project on the list, opened from 查找 (pushed over the search, not over the list).
     public func plan(for projectId: String) -> PlanModel? {
-        projects.first { $0.id == projectId }.map { PlanModel(project: $0, backend: backend) }
+        projects.first { $0.id == projectId }.map { PlanModel(project: $0, backend: backend, travel: travel) }
     }
 
     public func closeProject(animation: Animation? = nil) {

@@ -67,6 +67,8 @@ public final class LevelModel {
     /// Called with both levels of a move (where it left, where it went), so cached models can show the change.
     public var onMoved: ((_ from: Level, _ to: Level) -> Void)?
     private let pause: @MainActor (Duration) async -> Void
+    /// Called after a change is saved (create, reorder, delete, move), so the schedule can reload.
+    @ObservationIgnored public var onChange: (@MainActor () async -> Void)?
 
     /// `pause` waits out the leave / flash times; tests pass one that returns at once.
     public init(
@@ -233,6 +235,7 @@ public final class LevelModel {
             pruneSelection()
             if draft == r.from.children.map(\.id) { draft = nil }
             onMoved?(r.from, r.to)
+            await onChange?()
             return true
         } catch let e as BackendError where e.code == "not_found" || e.isVersionConflict {
             notice = "已在别处修改"
@@ -291,6 +294,7 @@ public final class LevelModel {
         do {
             self.level = try await backend.reorder(taskId, ids: draft, version: level.version)
             self.draft = nil
+            await onChange?()
         } catch let e as BackendError where e.isVersionConflict || e.code == "not_a_permutation" {
             self.draft = nil
             notice = "已在别处修改"
@@ -314,6 +318,7 @@ public final class LevelModel {
         defer { status = .idle }
         do {
             level = try await backend.reorder(taskId, ids: ids, version: before.version)
+            await onChange?()
         } catch let e as BackendError where e.isVersionConflict || e.code == "not_a_permutation" {
             notice = "已在别处修改"
             await load()
@@ -336,6 +341,7 @@ public final class LevelModel {
         do {
             level = try await backend.deleteTask(id)
             pruneSelection()
+            await onChange?()
         } catch let e as BackendError where e.code == "not_found" {
             await load() // already gone elsewhere
         } catch {
@@ -350,7 +356,8 @@ public final class LevelModel {
     /// `location` comes from the place search; typed-in text without a pick stays 未定位.
     @discardableResult
     public func create(
-        name: String, place: String, location: PlaceChoice? = nil, prerequisites: [String]
+        name: String, place: String, location: PlaceChoice? = nil, prerequisites: [String],
+        durationMinutes: Int? = nil, cost: MoneyBody? = nil, startsAt: Date? = nil
     ) async -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return false }
@@ -366,7 +373,10 @@ public final class LevelModel {
             address: address.isEmpty ? nil : address,
             lat: location?.lat,
             lng: location?.lng,
-            prerequisites: pres.isEmpty ? nil : pres
+            prerequisites: pres.isEmpty ? nil : pres,
+            durationMinutes: durationMinutes,
+            cost: cost,
+            startsAt: startsAt
         )
         do {
             let task = try await backend.createTask(in: taskId, body)
@@ -376,6 +386,7 @@ public final class LevelModel {
             self.level = level
             if draft != nil { draft?.append(task.id) }
             lastAdded = task.id
+            await onChange?()
             return true
         } catch {
             notice = "新建失败"

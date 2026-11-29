@@ -286,6 +286,12 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
         try await inner.moveTask(id, to: parent, before: before)
     }
     func search(_ q: String) async throws -> SearchResult { try await inner.search(q) }
+    func tree(_ projectId: String) async throws -> ProjectTree { try await inner.tree(projectId) }
+    func updateTask(_ id: String, _ body: UpdateTaskBody, clearing: Set<ClearableField>) async throws -> TaskSummary {
+        try await inner.updateTask(id, body, clearing: clearing)
+    }
+    func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project { try await inner.updateProject(id, body) }
+    func rates(base: String) async throws -> RatesBody { try await inner.rates(base: base) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -393,6 +399,12 @@ private struct GatedBackend: TaktBackend {
         try await inner.moveTask(id, to: parent, before: before)
     }
     func search(_ q: String) async throws -> SearchResult { try await inner.search(q) }
+    func tree(_ projectId: String) async throws -> ProjectTree { try await inner.tree(projectId) }
+    func updateTask(_ id: String, _ body: UpdateTaskBody, clearing: Set<ClearableField>) async throws -> TaskSummary {
+        try await inner.updateTask(id, body, clearing: clearing)
+    }
+    func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project { try await inner.updateProject(id, body) }
+    func rates(base: String) async throws -> RatesBody { try await inner.rates(base: base) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }

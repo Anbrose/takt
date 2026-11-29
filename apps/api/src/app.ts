@@ -4,12 +4,15 @@ import { installErrorHandler, type ResolveOwner } from './http.ts';
 import { config } from './config.ts';
 import { FakeExtractor, type ExtractLimits, type Extractor } from './llm/extractor.ts';
 import { VertexExtractor } from './llm/vertex-extractor.ts';
+import { fxRoutes } from './routes/fx.ts';
 import { levelRoutes } from './routes/levels.ts';
 import { noteRoutes } from './routes/notes.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { runRoutes } from './routes/run.ts';
 import { searchRoutes } from './routes/search.ts';
 import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
+import { taskRoutes } from './routes/tasks.ts';
+import { createFx, httpFetcher, type Fx } from './services/fx.ts';
 
 /** Single-user until accounts land: every request acts as this owner. */
 export const DEFAULT_OWNER = 'local';
@@ -17,6 +20,7 @@ export const DEFAULT_OWNER = 'local';
 export interface AppOptions {
   db: Db;
   resolveOwner?: ResolveOwner;
+  fx?: Fx;
   logger?: FastifyServerOptions['logger'];
   audioStore?: AudioStore;
   extractor?: Extractor;
@@ -38,6 +42,7 @@ export function defaultExtractor(): Extractor {
 export function buildApp({
   db,
   resolveOwner = () => DEFAULT_OWNER,
+  fx = createFx(db, httpFetcher(config.fxUrl), () => new Date()),
   logger = false,
   audioStore = new MemoryAudioStore(),
   extractor = defaultExtractor(),
@@ -48,8 +53,10 @@ export function buildApp({
   app.get('/health', async () => ({ ok: true }));
   projectRoutes(app, db, resolveOwner);
   levelRoutes(app, db, resolveOwner);
+  taskRoutes(app, db, resolveOwner);
   runRoutes(app, db, resolveOwner);
   searchRoutes(app, db, resolveOwner);
   noteRoutes(app, db, resolveOwner, audioStore, extractor, limits);
+  fxRoutes(app, fx, resolveOwner);
   return app;
 }

@@ -17,8 +17,16 @@ public actor InMemoryBackend: TaktBackend {
     private var noteRows: [String: NoteRow] = [:]
     /// Calls made, for tests.
     public private(set) var calls: [String] = []
-    /// When set, the next call throws this error.
+    /// When set, the next call (whose name starts with `failOn`, if given) throws this error.
     private var failNext: Error?
+    private var failOn: String?
+
+    /// Fixed rates relative to CNY (1 CNY = 20 JPY = 0.14 USD).
+    public static let cnyRates: [String: Double] = ["CNY": 1, "JPY": 20, "USD": 0.14]
+    static let ratesDate = "2026-11-21"
+
+    /// Calls (by name prefix) whose answer is computed at once but returned after a delay.
+    private var delays: [String: Duration] = [:]
 
     /// A stored note: what the server keeps, minus the audio itself.
     struct NoteRow {
@@ -43,7 +51,21 @@ public actor InMemoryBackend: TaktBackend {
 
     public init() {}
 
-    public func failNextCall(with error: Error) { failNext = error }
+    /// The next `call` (e.g. "tree") answers with the data as it is now, but only after `delay`,
+    /// so a later call can overtake it.
+    public func delayNextCall(on call: String, by delay: Duration) { delays[call] = delay }
+
+    private func delayIfAsked(_ call: String) async {
+        guard let key = delays.keys.first(where: { call.hasPrefix($0) }), let d = delays.removeValue(forKey: key)
+        else { return }
+        try? await Task.sleep(for: d)
+    }
+
+    /// `call`: only fail the next call with this name (e.g. "rates"); nil = whatever comes next.
+    public func failNextCall(with error: Error, on call: String? = nil) {
+        failNext = error
+        failOn = call
+    }
 
     /// Test hook: the next `extract` throws an API error with this status and code (the call is still recorded).
     public func failNextExtract(with code: String, status: Int) {
@@ -68,7 +90,7 @@ public actor InMemoryBackend: TaktBackend {
     public func createProject(name: String) async throws -> Project {
         try check("createProject")
         let root = add(parent: nil, name: name)
-        let p = Project(id: newId(), name: name, rootTaskId: root, createdAt: Date())
+        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date())
         projectList.insert(p, at: 0)
         return p
     }
@@ -105,7 +127,8 @@ public actor InMemoryBackend: TaktBackend {
         let id = add(
             parent: parentId, name: body.name, short: body.short, place: body.place ?? "",
             address: body.address ?? "", lat: body.lat, lng: body.lng,
-            prerequisites: (body.prerequisites ?? []).map { ($0.action, $0.urgency ?? .before) }
+            prerequisites: (body.prerequisites ?? []).map { ($0.action, $0.urgency ?? .before) },
+            durationMinutes: body.durationMinutes, cost: body.cost, startsAt: body.startsAt
         )
         return nodes[id]!.summary
     }
@@ -454,20 +477,103 @@ public actor InMemoryBackend: TaktBackend {
         return f.string(from: at)
     }
 
+    // MARK: Schedule, cost
+
+    public func tree(_ projectId: String) async throws -> ProjectTree {
+        try check("tree \(projectId)")
+        guard let project = projectList.first(where: { $0.id == projectId }) else { throw notFound }
+        var tasks: [TreeTask] = []
+        // Pre-order: every parent comes before its children, siblings by position.
+        func walk(_ id: String, position: Int) {
+            guard let n = nodes[id] else { return }
+            let s = n.summary
+            tasks.append(TreeTask(
+                id: s.id, name: s.name, short: s.short, place: s.place, address: s.address, lat: s.lat, lng: s.lng,
+                completed: s.completed, prerequisites: s.prerequisites, childCount: n.children.count,
+                durationMinutes: s.durationMinutes, cost: s.cost, startsAt: s.startsAt,
+                parentId: n.parent, position: position
+            ))
+            for (i, c) in n.children.enumerated() { walk(c, position: i) }
+        }
+        walk(project.rootTaskId, position: 0)
+        let tree = ProjectTree(project: project, tasks: tasks)
+        await delayIfAsked("tree \(projectId)")
+        return tree
+    }
+
+    public func updateTask(
+        _ id: String, _ body: UpdateTaskBody, clearing: Set<ClearableField>
+    ) async throws -> TaskSummary {
+        try check("updateTask \(id)")
+        guard let node = nodes[id] else { throw notFound }
+        guard node.parent != nil else {
+            throw BackendError.api(status: 409, code: "root_task", message: "root")
+        }
+        if body.durationMinutes != nil, !clearing.contains(.durationMinutes), !node.children.isEmpty {
+            throw BackendError.api(status: 409, code: "derived_duration", message: "derived")
+        }
+        var s = node.summary
+        if let v = body.name { s.name = v }
+        if let v = body.short { s.short = v }
+        if let v = body.place { s.place = v }
+        if let v = body.address { s.address = v }
+        if let lat = body.lat, let lng = body.lng { (s.lat, s.lng) = (lat, lng) }
+        if let v = body.durationMinutes { s.durationMinutes = v }
+        if let v = body.cost { s.cost = v }
+        if let v = body.startsAt { s.startsAt = v }
+        // A clear wins over a value for the same field, as on the wire.
+        for field in clearing {
+            switch field {
+            case .location: (s.lat, s.lng) = (nil, nil)
+            case .durationMinutes: s.durationMinutes = nil
+            case .cost: s.cost = nil
+            case .startsAt: s.startsAt = nil
+            }
+        }
+        nodes[id]!.summary = s
+        s.childCount = node.children.count
+        return s
+    }
+
+    public func updateProject(_ id: String, _ body: UpdateProjectBody) async throws -> Project {
+        try check("updateProject \(id)")
+        guard let i = projectList.firstIndex(where: { $0.id == id }) else { throw notFound }
+        if let name = body.name {
+            projectList[i].name = name
+            let root = projectList[i].rootTaskId
+            nodes[root]?.summary.name = name
+            nodes[root]?.summary.short = name
+        }
+        if let v = body.currency { projectList[i].currency = v }
+        if let v = body.timeZone { projectList[i].timeZone = v }
+        return projectList[i]
+    }
+
+    public func rates(base: String) async throws -> RatesBody {
+        try check("rates \(base)")
+        guard let perCNY = Self.cnyRates[base] else {
+            throw BackendError.api(status: 400, code: "validation", message: "unsupported currency")
+        }
+        let rates = Self.cnyRates.mapValues { $0 / perCNY }
+        return RatesBody(base: base, date: Self.ratesDate, rates: .init(additionalProperties: rates))
+    }
+
     // MARK: Building
 
     /// Adds a task (or a root when `parent` is nil); returns its id.
     @discardableResult
     public func add(
-        parent: String?, before: String? = nil, name: String, short: String? = nil, place: String = "", address: String = "",
-        lat: Double? = nil, lng: Double? = nil, prerequisites: [(String, Urgency)] = []
+        parent: String?, before: String? = nil, name: String, short: String? = nil, place: String = "",
+        address: String = "", lat: Double? = nil, lng: Double? = nil, prerequisites: [(String, Urgency)] = [],
+        durationMinutes: Int? = nil, cost: MoneyBody? = nil, startsAt: Date? = nil
     ) -> String {
         let id = newId()
         let pres = prerequisites.map { Prerequisite(id: newId(), action: $0.0, urgency: $0.1, done: false) }
         nodes[id] = Node(
             summary: TaskSummary(
                 id: id, name: name, short: short ?? name, place: place, address: address, lat: lat, lng: lng,
-                completed: false, prerequisites: pres, childCount: 0
+                completed: false, prerequisites: pres, childCount: 0,
+                durationMinutes: durationMinutes, cost: cost, startsAt: startsAt
             ),
             parent: parent
         )
@@ -518,8 +624,9 @@ public actor InMemoryBackend: TaktBackend {
 
     private func check(_ call: String) throws {
         calls.append(call)
-        if let e = failNext {
+        if let e = failNext, failOn.map({ call.hasPrefix($0) }) ?? true {
             failNext = nil
+            failOn = nil
             throw e
         }
     }
