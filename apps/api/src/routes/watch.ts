@@ -1,12 +1,31 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
 import { projects, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
-import { loadTask } from '../services/tree.ts';
+import { loadTask, loadTree } from '../services/tree.ts';
 import { nextCheckAt } from '../services/watch-rules.ts';
 import { watchView, type WatchCtx } from '../services/watch-view.ts';
+
+/** The owner's other watches that are active now: future startsAt and not (derived) completed. */
+async function activeOthers(db: Db, owner: string, taskId: string, now: Date): Promise<number> {
+  const rows = await db
+    .select({ taskId: taskWatches.taskId, lead: taskWatches.lead, projectId: tasks.projectId })
+    .from(taskWatches)
+    .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(projects.ownerId, owner), ne(taskWatches.taskId, taskId), gt(tasks.startsAt, now)));
+  let n = 0;
+  for (const projectId of new Set(rows.map((r) => r.projectId))) {
+    const tree = await loadTree(db, projectId);
+    for (const r of rows) {
+      const l = r.projectId === projectId ? tree.byId.get(r.taskId) : undefined;
+      if (l && nextCheckAt(now, l.row.startsAt, r.lead, l.node.completed) !== null) n++;
+    }
+  }
+  return n;
+}
 
 export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchCtx) {
   const view = (owner: string, taskId: string) => watchView(db, owner, taskId, now(), limits);
@@ -22,14 +41,9 @@ export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, {
     await db.transaction(async (tx) => {
       // Serialize enables per owner so two concurrent PUTs cannot both slip under the cap.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'watch:' + owner}))`);
-      const [{ others } = { others: 0 }] = await tx
-        .select({ others: sql<number>`count(*)::int` })
-        .from(taskWatches)
-        .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
-        .innerJoin(projects, eq(projects.id, tasks.projectId))
-        .where(and(eq(projects.ownerId, owner), ne(taskWatches.taskId, task.row.id)));
-      if (Number(others) >= limits.maxActive)
-        throw new HttpError(409, 'watch_limit', `At most ${limits.maxActive} watches at once`);
+      // Only active watches count (an inactive one costs nothing), and only an active one is capped.
+      if (next !== null && (await activeOthers(tx, owner, task.row.id, now())) >= limits.maxActive)
+        throw new HttpError(409, 'watch_limit', `At most ${limits.maxActive} active watches at once`);
       await tx
         .insert(taskWatches)
         .values({ taskId: task.row.id, lead: body.lead, keywords, nextCheckAt: next })

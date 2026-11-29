@@ -56,6 +56,7 @@ describe('watch routes', () => {
     buildApp({
       db: handle.db,
       now: () => NOW,
+      resolveOwner: (req) => (req.headers['x-test-owner'] as string) ?? 'local',
       watchLimits: { maxActive, monthlySearches: 1000, monthlyLlmCalls: 500 },
     });
 
@@ -68,11 +69,12 @@ describe('watch routes', () => {
     await app.close();
   });
 
-  async function call(method: string, url: string, payload?: unknown) {
+  async function call(method: string, url: string, payload?: unknown, owner?: string) {
     const res = await app.inject({
       method: method as 'GET',
       url,
       ...(payload === undefined ? {} : { payload: payload as object }),
+      headers: owner ? { 'x-test-owner': owner } : {},
     });
     return { status: res.statusCode, body: res.json() };
   }
@@ -176,6 +178,27 @@ describe('watch routes', () => {
       status: 409,
       body: { error: 'watch_limit' },
     });
+    // Inactive watches (no future start, or done) do not use up the cap.
+    await startAt(id('usj'), new Date(NOW.getTime() - DAY));
+    expect((await call('PUT', `/tasks/${id('castle')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+    await startAt(id('dotonbori'), new Date(NOW.getTime() - DAY));
+    expect((await call('PUT', `/tasks/${id('dotonbori')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+    await startAt(id('kaiyukan'), starts);
+    expect((await call('PUT', `/tasks/${id('kaiyukan')}/watch`, { lead: '1d', keywords: [] })).status).toBe(409);
+    await call('POST', `/tasks/${id('castle')}/complete`);
+    expect((await call('PUT', `/tasks/${id('kaiyukan')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+  });
+
+  it('hides watches from other owners', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: [] });
+    const url = `/tasks/${usj}/watch`;
+    expect((await call('GET', url, undefined, 'eve')).status).toBe(404);
+    expect((await call('PUT', url, { lead: '1h', keywords: [] }, 'eve')).status).toBe(404);
+    expect((await call('DELETE', url, undefined, 'eve')).status).toBe(404);
+    expect((await call('POST', `${url}/seen`, undefined, 'eve')).status).toBe(404);
+    expect((await watchOf(usj)).watch.lead).toBe('1d');
   });
 
   it('badges new items until seen; deleting the task drops the watch', async () => {
