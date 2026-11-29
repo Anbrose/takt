@@ -121,12 +121,18 @@
 - **限额与费用依据**：同时开着的监测最多 20 个（只数未来开始、未完成的）；搜索每月 1000 次，Brave 价格是 US$5 / 1000 次（含新闻，另有每月 US$5 额度），约 US$5；LLM 每月 500 次（Flash-Lite，费用可忽略）；WeatherKit 在 Apple Developer 免费额度内，不设上限。失败的付费调用不计数；天气不走搜索。
 - **定时检查**：Cloud Scheduler 每 15 分钟调用 `POST /internal/watch/tick`（不在公开契约和 openapi 里）。认证用**共享密钥**（请求头 `x-watch-token`，常量时间比较；没配 `WATCH_TICK_TOKEN` 时路由返回 404）。设计稿建议 OIDC，但 API 在 Firebase Hosting 后面，目前没有 OIDC 校验。同一时刻只跑一个 tick：用 Postgres 的 `pg_try_advisory_lock`，在专用连接上加锁和解锁（连接池安全）；拿不到锁就返回 `{ checked: 0, skipped: 0, busy: true }`。每个任务的失败互相隔离。
 - **新增环境变量**：`WATCH_TICK_TOKEN`、`SEARCH_PROVIDER`（`fake`|`brave`）、`BRAVE_API_KEY`、`WATCH_LLM_MODEL`（默认 `gemini-2.5-flash-lite`）、`WATCH_MAX_ACTIVE`（20）、`WATCH_MONTHLY_SEARCHES`（1000）、`WATCH_MONTHLY_LLM_CALLS`（500）、`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（四个都设了才用真的）。
-- **调度脚本**：`GCP_PROJECT=... WATCH_TICK_TOKEN=... ./scripts/watch-scheduler.sh`，创建或更新任务 `takt-watch-tick`（`australia-southeast1`，`*/15 * * * *`），可重复运行。
+- **调度脚本**：`GCP_PROJECT=... WATCH_TICK_TOKEN=... API_URL=https://<服务>.a.run.app ./scripts/watch-scheduler.sh`，创建或更新任务 `takt-watch-tick`（`australia-southeast1`，`*/15 * * * *`，`--attempt-deadline 60s`），可重复运行。`API_URL` 必填，用 Cloud Run 的 run.app 地址：自定义域名走 Firebase Hosting，转发有 60 秒上限。
+- **发布顺序**：API 和 TestFlight 一起发。已经装着的旧 iOS 版本在新键出现时会解码失败（之前的响应 schema 带 `additionalProperties: false`），所以这次之后 openapi 导出把**响应** schema 的 `additionalProperties: false` 去掉了（请求仍然严格，服务器用 zod 校验）；新加的响应字段 `TaskSummary.watch` / `watchBelow`、`Project.watchNews` 在契约里是可选的（服务器总会发），Swift 里是可选值，读的时候 `== true`。以后新加响应字段同样做成可选。
+- **隐藏的消息**：摘要模型丢掉的搜索结果、以及摘要为空的结果，也存进 `watch_items`，`hidden = true`、`summary = ''`。这样下次检查时它们算「已知 url」，不会再发给 LLM；但消息列表、行上的数字、`watchBelow`、`watchNews` 都不算它们。
+- **何时检查**：`PUT` 时如果提前量的窗口已经打开，并且是新监测、还没检查过、或改了提前量或关键词，`next_check_at` 设为现在（马上检查）；否则取已有值和新算值中较早的（不推迟已排好的检查）。改开始时间、完成状态变化时也一样取较早的。窗口还没打开时就是窗口打开的时刻，不会在窗口外检查。开始时间在过去的任务 `PUT` 返回 409 `no_starts_at`（和没设开始时间一样）。
+- **active**：窗口已打开（现在 ≥ 开始时间 − 提前量）、还没开始、没完成、并且排了下一次检查。行上的暂停图标（`WatchBadge.paused`）只在监测 active 时出现。
+- **超时**：Gemini 摘要 15 秒超时；录音笔记的任务提取 60 秒超时（评审要求 15 秒，但一段长转写的结构化输出可能超过 15 秒，所以放宽）。一次 tick 跑满 45 秒后不再开始新的任务（`deadlineMs`），留在 60 秒的调度时限内。Brave 的单条结果格式不对（没有 url、url 解析不了）只丢那一条，不让整次付费搜索失败。
+- **隐私**：检查时，任务名、地点和按项目时区的开始时间会和搜索结果的标题、摘要一起发给 Gemini（Vertex AI，区域由 `VERTEX_LOCATION` 决定，默认 `us-central1`）。上架前要在隐私说明里写清楚。
 
 ### iOS
 
 - **编辑任务**：点行里的任务名打开（`TaskEditSheet`）。只做名称、地点（沿用 新建任务 的地点联想，抽成 `PlaceField`）、开始时间（按项目时区）和监测；耗时、花费不在这里改。开始时间为空时是一个空输入框，点一下填「明天 10:00」，右侧 × 清除。
-- **保存顺序**：先 `updateTask`（只发改过的字段，清除开始时间用 `ClearableField.startsAt`），再 `WatchModel.commit(switchOn:)`：开关打开且有开始时间时 `save()`，用户关掉开关且原来在监测时 `disable()`；**清除开始时间不删监测**（服务器把它变成不活跃，收集到的消息保留）。监测没加载成功时开关不可用、保存时不碰监测（否则会用默认值覆盖服务器上的关键词）。任务没保存成功就不碰监测；监测失败时弹层不关，提示用 `WatchModel.notice`。
+- **保存顺序**：先 `updateTask`（只发改过的字段，清除开始时间用 `ClearableField.startsAt`），再 `WatchModel.commit(switchOn:)`：开关打开且有开始时间时 `save()`，用户关掉开关且原来在监测时 `disable()`；**清除开始时间不删监测**（服务器把它变成不活跃，收集到的消息保留）。监测没加载成功时开关不可用、保存时不碰监测（否则会用默认值覆盖服务器上的关键词）。任务没保存成功就不碰监测；监测失败时弹层不关，提示用 `WatchModel.notice`，**草稿保留**（任何失败都不把提前量和关键词退回已保存的值）。保存进行中点遮罩不会关闭弹层；保存结束时只关闭同一个任务的弹层。
 - **监测区**：没有开始时间时整块 40% 透明、开关不可用；开关打开后「提前」三段和关键词才展开（高度连续变化）。关键词的虚线 ＋ 变成行内输入框，回车加入；输入框里没回车的字在保存时也算。已在监测时标题右侧有 › 进入「消息」（画布上没有，行上没有新消息时只能从这里进）。
 - **行上的标记**：有新消息显示数字（点开「消息」），暂停显示灰色暂停图标，下面有新消息显示小圆点；在监测但没有新消息时什么都不显示。Project 列表卡片有新消息时显示圆点（VoiceOver 读作卡片的值「有新消息」）。
 - **消息页**：在规划页里推入（和其他页面一样从右侧滑入）。进入就 `markSeen()`；新消息的小圆点先留 1.4 秒再淡出。返回时行上的数字、上层的圆点（`PlanModel.watchChanged()` 重新取上层）和 Project 列表（关闭项目或从查找返回时重新取列表）跟着更新。
@@ -141,6 +147,7 @@
 - [ ] WeatherKit 的密钥和 Service ID 还没创建。
 - [ ] Brave 价格来自公开博客，下单前再核对一次。
 - [ ] iOS 监测界面只在 iPhone 17 模拟器（iOS 27.2）上用演示数据测过；真实天气图标映射（WeatherKit 的 conditionCode）没对过真数据。
+- [ ] **上架前必须做**：天气的署名要用 Apple Weather 的标志加法律数据来源链接（`attributionUrl`），现在只是文字链接，App Store 审核会查。
 - [ ] VoiceOver：消息页推入后，被盖住的规划页仍会被 UI 测试找到（`accessibilityHidden` 对它似乎不起作用），需要用 VoiceOver 实际确认。
 
 ## 设计流程
