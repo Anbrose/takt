@@ -14,6 +14,12 @@ import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
 import { taskRoutes } from './routes/tasks.ts';
 import { watchRoutes } from './routes/watch.ts';
 import { defaultWatchLimits, type WatchLimits } from './services/watch-view.ts';
+import { BraveSearcher } from './watch/brave-search.ts';
+import { FakeSearcher, type Searcher } from './watch/search.ts';
+import { FakeSummarizer, type Summarizer } from './watch/summarizer.ts';
+import { VertexSummarizer } from './watch/vertex-summarizer.ts';
+import { FakeWeather, type Weather } from './watch/weather.ts';
+import { WeatherKit } from './watch/weatherkit.ts';
 import { createFx, httpFetcher, type Fx } from './services/fx.ts';
 
 /** Single-user until accounts land: every request acts as this owner. */
@@ -28,6 +34,9 @@ export interface AppOptions {
   extractor?: Extractor;
   limits?: ExtractLimits;
   watchLimits?: WatchLimits;
+  searcher?: Searcher;
+  summarizer?: Summarizer;
+  weather?: Weather;
   now?: () => Date;
 }
 
@@ -43,6 +52,47 @@ export function defaultExtractor(): Extractor {
   return new FakeExtractor([]);
 }
 
+export interface WatchProviders {
+  searcher: Searcher;
+  summarizer: Summarizer;
+  weather: Weather;
+  /** Names of providers that fell back to fakes. */
+  fakes: string[];
+}
+
+export function defaultWatchProviders(): WatchProviders {
+  const fakes: string[] = [];
+  let searcher: Searcher;
+  if (config.searchProvider === 'brave') {
+    if (!config.braveApiKey) throw new Error('SEARCH_PROVIDER=brave requires BRAVE_API_KEY');
+    searcher = new BraveSearcher(config.braveApiKey);
+  } else {
+    searcher = new FakeSearcher();
+    fakes.push('search');
+  }
+  let summarizer: Summarizer;
+  if (config.llmProvider === 'vertex') {
+    if (!config.vertexProject) throw new Error('LLM_PROVIDER=vertex requires VERTEX_PROJECT');
+    summarizer = new VertexSummarizer({
+      project: config.vertexProject,
+      location: config.vertexLocation,
+      model: config.watchLlmModel,
+    });
+  } else {
+    summarizer = new FakeSummarizer();
+    fakes.push('summarizer');
+  }
+  let weather: Weather;
+  const { weatherKitTeamId: teamId, weatherKitServiceId: serviceId, weatherKitKeyId: keyId, weatherKitPrivateKey: privateKey } = config;
+  if (teamId && serviceId && keyId && privateKey) {
+    weather = new WeatherKit({ teamId, serviceId, keyId, privateKey });
+  } else {
+    weather = new FakeWeather();
+    fakes.push('weather');
+  }
+  return { searcher, summarizer, weather, fakes };
+}
+
 export function buildApp({
   db,
   resolveOwner = () => DEFAULT_OWNER,
@@ -52,9 +102,19 @@ export function buildApp({
   extractor = defaultExtractor(),
   limits = { perNote: config.noteExtractLimit, monthlyCalls: config.llmMonthlyCalls },
   watchLimits = defaultWatchLimits(),
+  searcher,
+  summarizer,
+  weather,
   now = () => new Date(),
 }: AppOptions) {
-  const watch = { now, limits: watchLimits };
+  const providers = searcher && summarizer && weather ? null : defaultWatchProviders();
+  const watch = {
+    now,
+    limits: watchLimits,
+    searcher: searcher ?? providers!.searcher,
+    summarizer: summarizer ?? providers!.summarizer,
+    weather: weather ?? providers!.weather,
+  };
   const app = Fastify({ logger });
   installErrorHandler(app);
   app.get('/health', async () => ({ ok: true }));

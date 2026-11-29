@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type { SearchHit } from '../watch/search.ts';
 import {
   check,
   date,
@@ -23,8 +24,6 @@ type ImportedStep = z.infer<typeof C.ImportedStep>;
 type Speaker = z.infer<typeof C.Speaker>;
 type TranscriptLine = z.infer<typeof C.TranscriptLine>;
 type WatchWeather = z.infer<typeof C.WatchWeather>;
-/** One web search hit as cached. */
-export type SearchHit = { title: string; url: string; snippet: string; source: string; publishedAt: string | null };
 
 export const projects = pgTable(
   'projects',

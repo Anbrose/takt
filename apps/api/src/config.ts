@@ -18,6 +18,16 @@ export const config = {
   watchMaxActive: Number(process.env.WATCH_MAX_ACTIVE ?? 20),
   watchMonthlySearches: Number(process.env.WATCH_MONTHLY_SEARCHES ?? 1000),
   watchMonthlyLlmCalls: Number(process.env.WATCH_MONTHLY_LLM_CALLS ?? 500),
+  searchProvider: (process.env.SEARCH_PROVIDER ?? 'fake') as 'fake' | 'brave',
+  braveApiKey: process.env.BRAVE_API_KEY || undefined,
+  watchLlmModel: process.env.WATCH_LLM_MODEL ?? 'gemini-2.5-flash-lite',
+  weatherKitTeamId: process.env.WEATHERKIT_TEAM_ID || undefined,
+  weatherKitServiceId: process.env.WEATHERKIT_SERVICE_ID || undefined,
+  weatherKitKeyId: process.env.WEATHERKIT_KEY_ID || undefined,
+  /** PEM; literal `\n` sequences are accepted for single-line env values. */
+  weatherKitPrivateKey: process.env.WEATHERKIT_PRIVATE_KEY?.replace(/\\n/g, '\n') || undefined,
+  /** Shared secret for the watch tick endpoint. */
+  watchTickToken: process.env.WATCH_TICK_TOKEN || undefined,
   fxUrl: process.env.FX_URL ?? 'https://api.frankfurter.dev/v1/latest',
   dataDir: process.env.PGLITE_DIR ?? fileURLToPath(new URL('../.data/pglite', import.meta.url)),
 };

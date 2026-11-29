@@ -1,0 +1,23 @@
+{
+  "_comment": "Hand-made from the shape in Brave's public News Search API docs; not a live recording.",
+  "type": "news",
+  "query": { "original": "京都 祇園祭" },
+  "results": [
+    {
+      "type": "news_result",
+      "title": "祇園祭 山鉾巡行は予定通り実施",
+      "url": "https://www.example-news.jp/a/1",
+      "description": "京都市は17日の山鉾巡行を予定通り行うと発表した。",
+      "age": "3 hours ago",
+      "page_age": "2026-07-17T01:20:00",
+      "meta_url": { "scheme": "https", "netloc": "www.example-news.jp", "hostname": "www.example-news.jp", "path": "/a/1" }
+    },
+    {
+      "type": "news_result",
+      "title": "京都駅周辺で交通規制",
+      "url": "https://kyoto.example.org/traffic",
+      "description": "四条通などで終日交通規制。",
+      "meta_url": { "scheme": "https", "netloc": "kyoto.example.org", "hostname": "kyoto.example.org", "path": "/traffic" }
+    }
+  ]
+}

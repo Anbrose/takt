@@ -1,0 +1,24 @@
+{
+  "_comment": "Hand-made from the shape in Apple's public WeatherKit REST API docs; not a live recording.",
+  "forecastHourly": {
+    "name": "HourWeather",
+    "metadata": { "latitude": 35.01, "longitude": 135.77, "units": "m" },
+    "hours": [
+      { "forecastStart": "2026-07-17T01:00:00Z", "conditionCode": "Cloudy", "temperature": 30.1, "precipitationChance": 0.2 },
+      { "forecastStart": "2026-07-17T02:00:00Z", "conditionCode": "Rain", "temperature": 28.4, "precipitationChance": 0.7 }
+    ]
+  },
+  "weatherAlerts": {
+    "detailsUrl": "https://weatherkit.apple.com/alerts/x",
+    "alerts": [
+      {
+        "id": "alert-1",
+        "areaId": "jp-kyoto",
+        "description": "大雨注意報",
+        "detailsUrl": "https://example.jma.go.jp/alert/1",
+        "source": "気象庁",
+        "issuedTime": "2026-07-17T00:30:00Z"
+      }
+    ]
+  }
+}
