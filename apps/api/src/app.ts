@@ -77,8 +77,8 @@ export function defaultWatchProviders(): WatchProviders {
     fakes.push('search');
   }
   let summarizer: Summarizer;
-  if (config.llmProvider === 'vertex') {
-    if (!config.vertexProject) throw new Error('LLM_PROVIDER=vertex requires VERTEX_PROJECT');
+  if (config.watchLlmProvider === 'vertex') {
+    if (!config.vertexProject) throw new Error('WATCH_LLM_PROVIDER=vertex requires VERTEX_PROJECT');
     summarizer = new VertexSummarizer({
       project: config.vertexProject,
       location: config.vertexLocation,

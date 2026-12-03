@@ -20,6 +20,8 @@ export const config = {
   watchMonthlyLlmCalls: Number(process.env.WATCH_MONTHLY_LLM_CALLS ?? 500),
   searchProvider: (process.env.SEARCH_PROVIDER ?? 'fake') as 'fake' | 'brave',
   braveApiKey: process.env.BRAVE_API_KEY || undefined,
+  /** Watch summaries; independent of note extraction's `LLM_PROVIDER`. */
+  watchLlmProvider: (process.env.WATCH_LLM_PROVIDER ?? 'fake') as 'fake' | 'vertex',
   watchLlmModel: process.env.WATCH_LLM_MODEL ?? 'gemini-3.5-flash-lite',
   weatherKitTeamId: process.env.WEATHERKIT_TEAM_ID || undefined,
   weatherKitServiceId: process.env.WEATHERKIT_SERVICE_ID || undefined,
