@@ -71,11 +71,11 @@
 - **录音存在 GCS**：对象路径 `notes/{ownerId}/{noteId}/{segmentIndex}.m4a`。上传用 resumable 会话 URL，读取用 1 小时有效的签名 URL（v4）。**音频不经过 API**，手机和 GCS 直连，API 只发 URL。
 - **Bucket**：区域 `australia-southeast1`，统一访问控制并禁止公开访问。由 `scripts/notes-bucket.sh` 创建（需要 `GCP_PROJECT`，可重复运行），同时给 Cloud Run 默认服务账号 `roles/storage.objectAdmin`（bucket 上）和 `roles/iam.serviceAccountTokenCreator`（对自己，用于签名）。
 - **`NOTES_BUCKET` 环境变量**：设置后用 GCS，没设置时用内存存储（开发和测试不需要 GCP 凭据）。`scripts/deploy-api.sh` **在这个分支上不存在**（部署脚本在别的工作区，还没合并）；等它合入后，部署时要加 `--set-env-vars NOTES_BUCKET=<脚本最后打印的值>`。
-- **任务链提取（LLM）**：默认用 Vertex AI 上的 Gemini（`@google/genai` 的 Vertex 模式，`temperature` 0，JSON schema 结构化输出），模型和区域可配置，默认 `gemini-2.5-flash` / `us-central1`。**还没有和 Claude 对比过**——对比会产生费用，等用户批准后再做；换模型或 SDK 只需改 `apps/api/src/llm/vertex-extractor.ts`。只把逐字稿文本发给模型。手动试跑：`apps/api/scripts/try-extract.ts <transcript.json>`（不在 CI 里跑）。
+- **任务链提取（LLM）**：默认用 Vertex AI 上的 Gemini（`@google/genai` 的 Vertex 模式，`temperature` 0，JSON schema 结构化输出），模型和区域可配置，默认 `gemini-3.5-flash` / `global`。**还没有和 Claude 对比过**——对比会产生费用，等用户批准后再做；换模型或 SDK 只需改 `apps/api/src/llm/vertex-extractor.ts`。只把逐字稿文本发给模型。手动试跑：`apps/api/scripts/try-extract.ts <transcript.json>`（不在 CI 里跑）。
 - **提取的限制**：未改动的逐字稿再次提取直接返回已有草稿，不调用、不计数；每条笔记最多提取 `NOTE_EXTRACT_LIMIT` 次（默认 10，超出 429 `extract_limit`）；每个 owner 每个 UTC 月最多 `LLM_MONTHLY_CALLS` 次模型调用（默认 300，超出 429 `budget_exceeded`）。长逐字稿按行切成约 3 万字的块，每块调用一次、各计一次；预算只在开始前检查，一次提取中途超出预算也会完成，不会做到一半失败。模型调用失败返回 502 `llm_failed`，只计已经发出的调用。
 - **提取相关环境变量**：`LLM_PROVIDER`（`fake` 默认，返回空草稿，启动时打日志；`vertex`）、`VERTEX_PROJECT`、`VERTEX_LOCATION`、`LLM_MODEL`、`NOTE_EXTRACT_LIMIT`、`LLM_MONTHLY_CALLS`。
 - **手机端转写与说话人**：录音按 300 秒一段存成 AAC（16 kHz 单声道 32 kbps），先存本地 `Application Support/Notes/{id}/`（`note.json` + `{index}.m4a`）。录音中的那一段先写成 16 位 PCM 的 `{index}.caf`（每段约 9.6 MB），这一段结束时再转成 `.m4a` 并删掉 `.caf`：`.m4a` 没关好就整个读不出来，`.caf` 被杀掉后仍能读到最后写入的缓冲，所以 App 被杀只丢最后几秒。下次启动（或网络恢复）时，没列进笔记的 `.caf` / `.m4a` 会被补成一段（真机上 `AVAudioRecorder` 写 `.caf` 被杀后的样子还需要确认；测试用的是写到一半时复制出来的文件）。每段用系统的 `SpeechTranscriber`（iOS 26，离线）转写，语言模型没下载好时段落先留着，装好后再转。停止录音、所有段都转完后，把全部段拼成一个 16 kHz 文件用 FluidAudio 的离线说话人分离跑**一次**（这样各段的说话人编号一致），编号按出现顺序改成 1、2、3…；分离失败就保留没有说话人的逐字稿。FluidAudio 固定 `0.18.4`，用 SwiftPM trait `["Diarizer"]`（包的 tools-version 因此升到 6.2），不带 TTS 和文本规范化的依赖，iOS 真机和模拟器都能链接。
-- **模型与价格（未验证）**：上面的 `gemini-2.5-flash` / `us-central1` 只是 `apps/api/src/config.ts` 里的实现默认值（设计文档和计划都没有指定模型，选择留给实现者），**没有**实测：Gemini 和 Claude 在 Vertex 上的中文提取质量、延迟、价格、悉尼区域可用性都没比较过，也没有任何延迟、费用或准确率数据，等用户批准付费对比后再定（对比后更新这一条）。`NOTE_EXTRACT_LIMIT` 和 `LLM_MONTHLY_CALLS` 的默认值（10、300）来自 `apps/api/src/config.ts`，只是占位，不是按费用算出来的。
+- **模型与价格（未验证）**：上面的 `gemini-3.5-flash` / `global` 只是 `apps/api/src/config.ts` 里的实现默认值（设计文档和计划都没有指定模型，选择留给实现者），**没有**实测：Gemini 和 Claude 在 Vertex 上的中文提取质量、延迟、价格、悉尼区域可用性都没比较过，也没有任何延迟、费用或准确率数据，等用户批准付费对比后再定（对比后更新这一条）。`NOTE_EXTRACT_LIMIT` 和 `LLM_MONTHLY_CALLS` 的默认值（10、300）来自 `apps/api/src/config.ts`，只是占位，不是按费用算出来的。
 - **GCS 未验证**：`scripts/notes-bucket.sh` 还没有运行过，bucket、授权、签名 URL、resumable 上传都只在内存替身下测过，没连过真实 GCS。
 - **第二版界面**：首页只有 Project 列表，右下角悬浮按钮展开菜单（查找、笔记、录音、新建 Project）。第一次录音弹说明面板，「自动生成任务」开关（默认开）和 `introSeen` 只存手机本地（`notes.autoExtract`、`notes.introSeen`）；开着时文字稿传到服务端后自动提取一次，失败不重试。导入靠长按拖动：整条链或单步拖进底部「加入到项目」，在行上沿/下沿插入（`POST /notes/{id}/import` 的 `beforeTaskId`），行中间成为子任务（先确认），其他位置取消。任务从属关系用 `POST /tasks/{id}/move` 调整（规划页拖到行中间 = 放入并确认；非第一级顶部「移到上一级」不需要确认；立即保存，不进排序草稿）。导入时 `ImportedStep` 带必填 `stepId`（uuid），用来识别 `already_imported`。移动和导入都在一个事务里把涉及各级的 `position` 重写成 `0..n-1` 并给 `children_version` 加一。
 - **查找范围**：Project 名、任务名、笔记标题、**笔记文字稿里的句子**（每条笔记最多 2 句），每组最多 20 条（`GET /search?q=`，不区分大小写的子串匹配）。文字稿也在范围内，因为用户确认的第二版画布就是这样显示的。
@@ -120,14 +120,15 @@
 - **提供方**：新闻搜索用 Brave（`SEARCH_PROVIDER=brave`），摘要用 Vertex 上的 Gemini 2.5 Flash-Lite（沿用 `LLM_PROVIDER`/`VERTEX_*`），天气和预警用 Apple WeatherKit。没配密钥时用假的提供方，启动日志会逐条说明。WeatherKit 的预警需要国家代码，由项目时区查一张小表（`countryOfTimeZone`）得到，表里没有的时区不查预警。
 - **限额与费用依据**：同时开着的监测最多 20 个（只数未来开始、未完成的）；搜索每月 1000 次，Brave 价格是 US$5 / 1000 次（含新闻，另有每月 US$5 额度），约 US$5；LLM 每月 500 次（Flash-Lite，费用可忽略）；WeatherKit 在 Apple Developer 免费额度内，不设上限。失败的付费调用不计数；天气不走搜索。
 - **定时检查**：Cloud Scheduler 每 15 分钟调用 `POST /internal/watch/tick`（不在公开契约和 openapi 里）。认证用**共享密钥**（请求头 `x-watch-token`，常量时间比较；没配 `WATCH_TICK_TOKEN` 时路由返回 404）。设计稿建议 OIDC，但 API 在 Firebase Hosting 后面，目前没有 OIDC 校验。同一时刻只跑一个 tick：用 Postgres 的 `pg_try_advisory_lock`，在专用连接上加锁和解锁（连接池安全）；拿不到锁就返回 `{ checked: 0, skipped: 0, busy: true }`。每个任务的失败互相隔离。
-- **新增环境变量**：`WATCH_TICK_TOKEN`、`SEARCH_PROVIDER`（`fake`|`brave`）、`BRAVE_API_KEY`、`WATCH_LLM_MODEL`（默认 `gemini-2.5-flash-lite`）、`WATCH_MAX_ACTIVE`（20）、`WATCH_MONTHLY_SEARCHES`（1000）、`WATCH_MONTHLY_LLM_CALLS`（500）、`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（四个都设了才用真的）。
+- **新增环境变量**：`WATCH_TICK_TOKEN`、`SEARCH_PROVIDER`（`fake`|`brave`）、`BRAVE_API_KEY`、`WATCH_LLM_MODEL`（默认 `gemini-3.5-flash-lite`）、`WATCH_MAX_ACTIVE`（20）、`WATCH_MONTHLY_SEARCHES`（1000）、`WATCH_MONTHLY_LLM_CALLS`（500）、`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（四个都设了才用真的）。
 - **调度脚本**：`GCP_PROJECT=... WATCH_TICK_TOKEN=... API_URL=https://<服务>.a.run.app ./scripts/watch-scheduler.sh`，创建或更新任务 `takt-watch-tick`（`australia-southeast1`，`*/15 * * * *`，`--attempt-deadline 60s`），可重复运行。`API_URL` 必填，用 Cloud Run 的 run.app 地址：自定义域名走 Firebase Hosting，转发有 60 秒上限。
 - **发布顺序**：API 和 TestFlight 一起发。已经装着的旧 iOS 版本在新键出现时会解码失败（之前的响应 schema 带 `additionalProperties: false`），所以这次之后 openapi 导出把**响应** schema 的 `additionalProperties: false` 去掉了（请求仍然严格，服务器用 zod 校验）；新加的响应字段 `TaskSummary.watch` / `watchBelow`、`Project.watchNews` 在契约里是可选的（服务器总会发），Swift 里是可选值，读的时候 `== true`。以后新加响应字段同样做成可选。
 - **隐藏的消息**：摘要模型丢掉的搜索结果、以及摘要为空的结果，也存进 `watch_items`，`hidden = true`、`summary = ''`。这样下次检查时它们算「已知 url」，不会再发给 LLM；但消息列表、行上的数字、`watchBelow`、`watchNews` 都不算它们。
 - **何时检查**：`PUT` 时如果提前量的窗口已经打开，并且是新监测、还没检查过、或改了提前量或关键词，`next_check_at` 设为现在（马上检查）；否则取已有值和新算值中较早的（不推迟已排好的检查）。改开始时间、完成状态变化时也一样取较早的。窗口还没打开时就是窗口打开的时刻，不会在窗口外检查。开始时间在过去的任务 `PUT` 返回 409 `no_starts_at`（和没设开始时间一样）。
 - **active**：窗口已打开（现在 ≥ 开始时间 − 提前量）、还没开始、没完成、并且排了下一次检查。行上的暂停图标（`WatchBadge.paused`）只在监测 active 时出现。
 - **超时**：Gemini 摘要 15 秒超时；录音笔记的任务提取 60 秒超时（评审要求 15 秒，但一段长转写的结构化输出可能超过 15 秒，所以放宽）。一次 tick 跑满 45 秒后不再开始新的任务（`deadlineMs`），留在 60 秒的调度时限内。Brave 的单条结果格式不对（没有 url、url 解析不了）只丢那一条，不让整次付费搜索失败。
-- **隐私**：检查时，任务名、地点和按项目时区的开始时间会和搜索结果的标题、摘要一起发给 Gemini（Vertex AI，区域由 `VERTEX_LOCATION` 决定，默认 `us-central1`）。上架前要在隐私说明里写清楚。
+- **模型和区域（2026-12-03 实测）**：项目 `pigdogie-takt` 的 Vertex 上，`us-central1` 的 2.5 系列和 3.x 型号全部返回 404；`global` 区域可用 `gemini-3.5-flash`、`gemini-3.5-flash-lite`、`gemini-3.1-flash-lite`、`gemini-3-flash-preview`。默认改为 `VERTEX_LOCATION=global`、`LLM_MODEL=gemini-3.5-flash`、`WATCH_LLM_MODEL=gemini-3.5-flash-lite`。真实调用各跑了一次：摘要 2.6 秒，丢掉了无关结果、没有判断词；提取 5.4 秒，结构正确。价格没有核对。
+- **隐私**：检查时，任务名、地点和按项目时区的开始时间会和搜索结果的标题、摘要一起发给 Gemini（Vertex AI，区域由 `VERTEX_LOCATION` 决定，默认 `global`）。上架前要在隐私说明里写清楚。
 
 ### iOS
 
@@ -142,7 +143,7 @@
 
 ### 未验证
 
-- [ ] 真实的 Brave、Vertex（Flash-Lite 摘要质量和延迟）、WeatherKit 调用都还没跑过，只测了假提供方和手写的响应样例。
+- [ ] 真实的 Brave 调用还没跑过。Vertex 摘要、WeatherKit 预报各真实调用过一次（2026-12-03，样例输入），没有在完整的 tick 里跑过。
 - [ ] `scripts/watch-scheduler.sh` 没有运行过；`WATCH_TICK_TOKEN` 还没有部署到 Cloud Run。
 - [ ] WeatherKit 的密钥和 Service ID 还没创建。
 - [ ] Brave 价格来自公开博客，下单前再核对一次。

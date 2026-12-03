@@ -10,8 +10,8 @@ export const config = {
   /** `fake` returns no chains (dev, tests); `vertex` calls Gemini on Vertex AI. */
   llmProvider: (process.env.LLM_PROVIDER ?? 'fake') as 'fake' | 'vertex',
   vertexProject: process.env.VERTEX_PROJECT || undefined,
-  vertexLocation: process.env.VERTEX_LOCATION ?? 'us-central1',
-  llmModel: process.env.LLM_MODEL ?? 'gemini-2.5-flash',
+  vertexLocation: process.env.VERTEX_LOCATION ?? 'global',
+  llmModel: process.env.LLM_MODEL ?? 'gemini-3.5-flash',
   noteExtractLimit: Number(process.env.NOTE_EXTRACT_LIMIT ?? 10),
   llmMonthlyCalls: Number(process.env.LLM_MONTHLY_CALLS ?? 300),
   /** Watches enabled at once per owner. */
@@ -20,7 +20,7 @@ export const config = {
   watchMonthlyLlmCalls: Number(process.env.WATCH_MONTHLY_LLM_CALLS ?? 500),
   searchProvider: (process.env.SEARCH_PROVIDER ?? 'fake') as 'fake' | 'brave',
   braveApiKey: process.env.BRAVE_API_KEY || undefined,
-  watchLlmModel: process.env.WATCH_LLM_MODEL ?? 'gemini-2.5-flash-lite',
+  watchLlmModel: process.env.WATCH_LLM_MODEL ?? 'gemini-3.5-flash-lite',
   weatherKitTeamId: process.env.WEATHERKIT_TEAM_ID || undefined,
   weatherKitServiceId: process.env.WEATHERKIT_SERVICE_ID || undefined,
   weatherKitKeyId: process.env.WEATHERKIT_KEY_ID || undefined,
