@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import type { Db } from './db/client.ts';
 import { installErrorHandler, type ResolveOwner } from './http.ts';
@@ -32,6 +33,11 @@ export interface AppOptions {
   resolveOwner?: ResolveOwner;
   fx?: Fx;
   logger?: FastifyServerOptions['logger'];
+  /**
+   * When set, every route except /health and /internal/* (which checks its own token)
+   * needs `Authorization: Bearer <apiToken>`.
+   */
+  apiToken?: string;
   audioStore?: AudioStore;
   extractor?: Extractor;
   limits?: ExtractLimits;
@@ -104,6 +110,7 @@ export function buildApp({
   resolveOwner = () => DEFAULT_OWNER,
   fx = createFx(db, httpFetcher(config.fxUrl), () => new Date()),
   logger = false,
+  apiToken,
   audioStore = new MemoryAudioStore(),
   extractor = defaultExtractor(),
   limits = { perNote: config.noteExtractLimit, monthlyCalls: config.llmMonthlyCalls },
@@ -125,6 +132,17 @@ export function buildApp({
   };
   const app = Fastify({ logger });
   installErrorHandler(app);
+  if (apiToken) {
+    const expected = Buffer.from(`Bearer ${apiToken}`);
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0]!;
+      if (path === '/health' || path.startsWith('/internal/')) return;
+      const got = Buffer.from(req.headers.authorization ?? '');
+      if (got.length !== expected.length || !timingSafeEqual(got, expected)) {
+        return reply.code(401).send({ error: 'unauthorized', message: 'unauthorized' });
+      }
+    });
+  }
   app.get('/health', async () => ({ ok: true }));
   projectRoutes(app, db, resolveOwner, watch);
   levelRoutes(app, db, resolveOwner, watch);

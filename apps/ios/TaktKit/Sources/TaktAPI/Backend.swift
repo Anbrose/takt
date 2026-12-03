@@ -158,13 +158,14 @@ extension TaktBackend {
 public struct LiveBackend: TaktBackend {
     let client: Client
 
-    public init(baseURL: URL, transport: any ClientTransport = URLSessionTransport()) {
+    /// `token`: the deployed server's API_TOKEN, sent as `Authorization: Bearer …`. Nil for a local dev server.
+    public init(baseURL: URL, token: String? = nil, transport: any ClientTransport = URLSessionTransport()) {
         // The server sends `2026-11-13T13:01:24.800Z` (JS toISOString); startsAt may also carry an offset.
         client = Client(
             serverURL: baseURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [ClearFieldsMiddleware()]
+            middlewares: [ClearFieldsMiddleware()] + (token.map { [BearerToken(token: $0)] } ?? [])
         )
     }
 
@@ -485,6 +486,19 @@ struct FlexibleISO8601: DateTranscoder {
 
 /// Adds `"field": null` to the updateTask body for the fields `LiveBackend.updateTask` clears.
 /// Scoped with a task-local so no other request is touched.
+struct BearerToken: ClientMiddleware {
+    let token: String
+
+    func intercept(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        request.headerFields[.authorization] = "Bearer \(token)"
+        return try await next(request, body, baseURL)
+    }
+}
+
 struct ClearFieldsMiddleware: ClientMiddleware {
     @TaskLocal static var nulls: [String] = []
 

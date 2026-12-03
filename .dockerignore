@@ -1,0 +1,10 @@
+**/node_modules
+**/.data
+**/dist
+.git
+apps/ios
+apps/web
+design
+docs
+*.log
+.env

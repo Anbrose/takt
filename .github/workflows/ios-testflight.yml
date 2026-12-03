@@ -40,7 +40,7 @@ jobs:
         working-directory: apps/ios/TaktKit
         run: swift test
 
-      # Release config bakes in TAKT_API_URL=https://api.takt.pigdogie.com.au.
+      # Release config bakes in TAKT_API_URL=https://api.takt.pigdogie.com.au; TAKT_API_TOKEN is the API's bearer token.
       # Build number = workflow run number, so every upload is unique and increasing.
       - name: Archive
         run: |
@@ -54,6 +54,7 @@ jobs:
             -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
             -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}" \
             DEVELOPMENT_TEAM="${{ secrets.APPLE_TEAM_ID }}" \
+            TAKT_API_TOKEN="${{ secrets.TAKT_API_TOKEN }}" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
 
       - name: Upload to TestFlight

@@ -472,3 +472,25 @@ describe('ownership & errors', () => {
     expect((await call('GET', '/nope')).body).toMatchObject({ error: 'not_found' });
   });
 });
+
+describe('api token', () => {
+  it('rejects requests without the bearer token, but leaves /health and /internal open', async () => {
+    const guarded = buildApp({ db: handle.db, apiToken: 's3cret', watchTickToken: 'tick' });
+    try {
+      expect((await guarded.inject({ url: '/health' })).statusCode).toBe(200);
+      expect((await guarded.inject({ url: '/projects' })).statusCode).toBe(401);
+      expect((await guarded.inject({ url: '/projects?x=1' })).statusCode).toBe(401);
+      const wrong = { authorization: 'Bearer nope' };
+      expect((await guarded.inject({ url: '/projects', headers: wrong })).statusCode).toBe(401);
+      const ok = { authorization: 'Bearer s3cret' };
+      expect((await guarded.inject({ url: '/projects', headers: ok })).statusCode).toBe(200);
+      // The tick route has its own x-watch-token check instead of the bearer token.
+      const tick = (headers: Record<string, string>) =>
+        guarded.inject({ method: 'POST', url: '/internal/watch/tick', headers });
+      expect((await tick({})).statusCode).toBe(401);
+      expect((await tick({ 'x-watch-token': 'tick' })).statusCode).toBe(200);
+    } finally {
+      await guarded.close();
+    }
+  });
+});

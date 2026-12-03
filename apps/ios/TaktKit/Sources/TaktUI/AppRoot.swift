@@ -11,6 +11,7 @@ import TaktNotes
 /// - `TaktAPIURL` in Info.plist, set at build time from the `TAKT_API_URL` build setting
 ///   (so a device build launched from the home screen still finds the Mac on the LAN)
 /// - otherwise http://127.0.0.1:3000 (the simulator reaches the Mac's localhost)
+/// `TAKT_API_TOKEN` / `TaktAPIToken` work the same way for the deployed server's bearer token.
 /// On iOS 26 it also sets up note taking (in `-demo` with fake recording, transcription and diarization).
 public struct AppRoot: View {
     @State private var backend: (any TaktBackend)?
@@ -33,6 +34,10 @@ public struct AppRoot: View {
     }
 
     public static let defaultServer = URL(string: "http://127.0.0.1:3000")!
+
+    private static func plist(_ key: String) -> String? {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     public var body: some View {
         ZStack {
@@ -64,9 +69,11 @@ public struct AppRoot: View {
                 backend = sample
             } else {
                 let fromEnv = info.environment["TAKT_API_URL"].flatMap(URL.init(string:))
-                let fromPlist = (Bundle.main.object(forInfoDictionaryKey: "TaktAPIURL") as? String)
-                    .flatMap { $0.isEmpty ? nil : URL(string: $0) }
-                let live = LiveBackend(baseURL: fromEnv ?? fromPlist ?? Self.defaultServer)
+                let fromPlist = Self.plist("TaktAPIURL").flatMap(URL.init(string:))
+                // Deployed server's API_TOKEN, same precedence as the URL.
+                let token = info.environment["TAKT_API_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+                    ?? Self.plist("TaktAPIToken")
+                let live = LiveBackend(baseURL: fromEnv ?? fromPlist ?? Self.defaultServer, token: token)
                 if #available(iOS 26, macOS 26, *) { notes = Self.liveNotes(live) }
                 backend = live
             }

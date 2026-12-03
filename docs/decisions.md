@@ -151,6 +151,15 @@
 - [ ] **上架前必须做**：天气的署名要用 Apple Weather 的标志加法律数据来源链接（`attributionUrl`），现在只是文字链接，App Store 审核会查。
 - [ ] VoiceOver：消息页推入后，被盖住的规划页仍会被 UI 测试找到（`accessibilityHidden` 对它似乎不起作用），需要用 VoiceOver 实际确认。
 
+## 部署（2026-12-03 合入 main）
+
+- **来源**：线上 `takt-api` 之前是从另一个工作区（`Backendhost-2`，未提交）部署的。这次把其中和部署有关的部分搬进 main：`Dockerfile`、`.dockerignore`、`scripts/deploy-api.sh`、API 口令、iOS 发送口令。那个工作区本身没动。
+- **口令**：设了 `API_TOKEN` 时，除 `/health` 和 `/internal/*` 以外的请求都要带 `Authorization: Bearer <API_TOKEN>`，否则 401。`/internal/watch/tick` 用自己的 `x-watch-token`，因为 Cloud Scheduler 不带 API 口令。本地不设 `API_TOKEN` 就不检查。
+- **iOS**：`TAKT_API_TOKEN` 构建设置 → Info.plist `TaktAPIToken` → `LiveBackend(token:)` 加请求头；也可以用同名环境变量。TestFlight 工作流从 GitHub secret `TAKT_API_TOKEN` 传入，值和 Secret Manager 的 `takt-api-token` 相同。
+- **镜像**：Node 直接跑 TypeScript 源码，但代码里有参数属性（`constructor(private x)`），普通的类型剥离不支持，所以用 `--experimental-transform-types`。
+- **部署脚本**：`GCP_PROJECT=pigdogie-takt ./scripts/deploy-api.sh`。用 `--update-secrets`，不带其他环境变量参数，所以服务上已有的 Brave、WeatherKit、Vertex、`WATCH_TICK_TOKEN` 等设置会保留（原脚本的 `--set-secrets` 会把它们全部清掉）。
+- **线上环境变量**（2026-12-03）：`DATABASE_URL`、`API_TOKEN`（密钥）；`SEARCH_PROVIDER=brave`、`BRAVE_API_KEY`（密钥 `brave-key`）；`WEATHERKIT_TEAM_ID`、`WEATHERKIT_SERVICE_ID`、`WEATHERKIT_KEY_ID`、`WEATHERKIT_PRIVATE_KEY`（密钥 `weatherkit-p8`）；`WATCH_LLM_PROVIDER=vertex`、`VERTEX_PROJECT`、`VERTEX_LOCATION=global`、`WATCH_LLM_MODEL=gemini-3.5-flash-lite`；`WATCH_TICK_TOKEN`（密钥 `watch-tick-token`）；`LLM_PROVIDER=fake`（录音提取暂不启用）。
+
 ## 设计流程
 
 - 设计的唯一来源是 Design 画布：<https://claude.ai/artifact/P9mddKiiDZTGZtrFjXPLpb>。`design/takt-handoff/prototype/` 是它的副本，2026-11-21 同步过（手机画板已含 Project 列表）。设计准则见 `design/guidelines.md`。

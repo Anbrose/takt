@@ -11,6 +11,7 @@ const providers = defaultWatchProviders();
 const app = buildApp({
   db,
   logger: { level: 'info' },
+  apiToken: config.apiToken,
   audioStore,
   ...providers,
   tickLock: tryLock && ((fn) => tryLock(TICK_LOCK_KEY, fn)),

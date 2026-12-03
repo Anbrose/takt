@@ -185,3 +185,15 @@ private let noteJSON = #"{"id":"5f1c7a0e-4e0b-4a3a-9d7e-0c6f2f8f1a11","title":"2
         _ = try await b.rates(base: "CNY")
     }
 }
+
+@Test func sendsBearerTokenOnlyWhenGiven() async throws {
+    let rec = Recorder()
+    let json = #"{"projects":[]}"#
+    _ = try await LiveBackend(
+        baseURL: URL(string: "http://test")!, token: "s3cret",
+        transport: StubTransport(status: .ok, json: json, recorder: rec)
+    ).projects()
+    #expect(await rec.request?.headerFields[.authorization] == "Bearer s3cret")
+    _ = try await backend(json, recorder: rec).projects()
+    #expect(await rec.request?.headerFields[.authorization] == nil)
+}

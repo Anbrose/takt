@@ -5,6 +5,9 @@
 	<!-- API server baked in at build time: Release defaults to https://api.takt.pigdogie.com.au; override with xcodebuild … TAKT_API_URL=http://192.168.x.y:3000 -->
 	<key>TaktAPIURL</key>
 	<string>$(TAKT_API_URL)</string>
+	<!-- Bearer token for the deployed API (Cloud Run API_TOKEN); empty for a local server. CI passes TAKT_API_TOKEN. -->
+	<key>TaktAPIToken</key>
+	<string>$(TAKT_API_TOKEN)</string>
 	<!-- Plain HTTP only to local addresses (dev server on the Mac / LAN). Everything else stays HTTPS. -->
 	<!-- System launch screen: just the splash background, so the animated splash starts seamlessly. -->
 	<key>UILaunchScreen</key>

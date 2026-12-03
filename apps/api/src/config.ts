@@ -5,6 +5,8 @@ export const config = {
   host: process.env.HOST ?? '127.0.0.1',
   /** Real Postgres when set; otherwise embedded PGlite under apps/api/.data/. */
   databaseUrl: process.env.DATABASE_URL || undefined,
+  /** Shared secret for the deployed API; unset locally (no auth). */
+  apiToken: process.env.API_TOKEN || undefined,
   /** GCS bucket for note audio; unset = in-memory store (dev, tests). */
   notesBucket: process.env.NOTES_BUCKET || undefined,
   /** `fake` returns no chains (dev, tests); `vertex` calls Gemini on Vertex AI. */
