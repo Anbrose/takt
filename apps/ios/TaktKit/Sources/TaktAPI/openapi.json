@@ -1572,6 +1572,25 @@
         }
       }
     },
+    "/watches": {
+      "get": {
+        "operationId": "listWatches",
+        "summary": "Every watched task of the owner, with its project and level path",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/watch": {
       "get": {
         "operationId": "getWatch",
@@ -3707,6 +3726,57 @@
           "1m"
         ],
         "description": "How long before the task starts the watch begins: 1h, 1d or 1 month."
+      },
+      "WatchList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchListItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "All of the owner's watches: upcoming by start time, then ended (latest first)."
+      },
+      "WatchListItem": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskSummary"
+          },
+          "ended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectName",
+          "timeZone",
+          "path",
+          "task",
+          "ended"
+        ]
       },
       "WatchView": {
         "type": "object",

@@ -1,11 +1,17 @@
 import SwiftUI
 import TaktAPI
 
-/// 编辑任务's 监测: switch, then (folding open) the 提前 segments and the keyword chips.
+/// 编辑任务's 「使用AI获取关于「任务」的信息」: switch, then (folding open) the 提前 segments and the keyword chips.
 /// Dimmed and locked while the task has no 开始时间.
+///
+/// The fold animates in the transaction that flips `on` / `watch.startsAt` (the form wraps both), so the whole
+/// sheet moves as one: 保存 stays put and the top edge rises. Opening, the height unfolds and the content fades
+/// in 0.1 s later; closing, the content fades out first and the form folds after it (the form delays the fold).
 struct WatchSection: View {
     @Bindable var watch: WatchModel
     @Binding var on: Bool
+    /// The task's name as the form has it now.
+    let taskName: String
     /// The keyword being typed in the inline field.
     let draft: KeywordDraft
     /// Shown as a chevron while a watch exists: opens 消息.
@@ -25,14 +31,21 @@ struct WatchSection: View {
             // Folds like the canvas's grid-template-rows 1fr → 0fr: laid out, clipped while the height collapses.
             .frame(height: open ? nil : 0, alignment: .top)
             .clipped()
-            .opacity(open ? 1 : 0)
+            .animation(fade) { $0.opacity(open ? 1 : 0) }
             .allowsHitTesting(open)
             .accessibilityHidden(!open)
         }
         .opacity(watch.canEnable ? 1 : 0.4)
-        .animation(reduce ? Motion.fade : Motion.collapse, value: open)
         .animation(Motion.fade, value: watch.canEnable)
     }
+
+    /// The content's fade: after the unfold has started when opening, before the fold when closing.
+    private var fade: Animation {
+        if reduce { return Motion.fade }
+        return open ? .easeOut(duration: 0.22).delay(0.1) : .easeIn(duration: 0.14)
+    }
+
+    private var title: String { "使用AI获取关于「\(taskName)」的信息" }
 
     private var header: some View {
         HStack(spacing: 8) {
@@ -40,9 +53,11 @@ struct WatchSection: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.accentText)
                 .accessibilityHidden(true)
-            Text("监测")
+            Text(title)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Palette.text)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let onMessages, watch.isWatching {
                 Button(action: onMessages) {
@@ -56,7 +71,7 @@ struct WatchSection: View {
                 .accessibilityLabel("消息")
                 .transition(.opacity)
             }
-            Toggle("监测", isOn: $on)
+            Toggle(title, isOn: $on)
                 .toggleStyle(WatchSwitchStyle())
                 // Also while the watch hasn't loaded: its state is unknown.
                 .disabled(!watch.canEnable || watch.view == nil)

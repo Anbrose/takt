@@ -24,6 +24,8 @@ public typealias WatchItem = Components.Schemas.WatchItem
 public typealias WatchWeather = Components.Schemas.WatchWeather
 public typealias WatchBadge = Components.Schemas.WatchBadge
 public typealias WatchLead = Components.Schemas.WatchLead
+public typealias WatchList = Components.Schemas.WatchList
+public typealias WatchListItem = Components.Schemas.WatchListItem
 
 /// Task fields an edit can remove. The generated encoder drops nil, so a cleared field is sent
 /// as an explicit JSON `null` instead (see `ClearFieldsMiddleware`).
@@ -143,6 +145,8 @@ public protocol TaktBackend: Sendable {
     func deleteWatch(_ taskId: String) async throws -> WatchView
     /// Marks the collected news as seen (badge newCount back to 0).
     func seenWatch(_ taskId: String) async throws -> WatchView
+    /// Every watched task: upcoming soonest first, then ended (latest first).
+    func watches() async throws -> [WatchListItem]
 }
 
 extension TaktBackend {
@@ -463,6 +467,13 @@ public struct LiveBackend: TaktBackend {
         switch try await client.seenWatch(path: .init(taskId: taskId)) {
         case .ok(let r): return try r.body.json
         case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func watches() async throws -> [WatchListItem] {
+        switch try await client.listWatches() {
+        case .ok(let r): return try r.body.json.items
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }

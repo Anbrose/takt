@@ -123,6 +123,24 @@ export const TreeTask = TaskSummary.extend({ parentId: z.uuid().nullable(), posi
 
 export const Crumb = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'Crumb' });
 
+export const WatchListItem = z
+  .object({
+    projectId: z.uuid(),
+    projectName: z.string(),
+    /** IANA zone the project's times are shown in. */
+    timeZone: z.string(),
+    /** Names of the levels between the project root and the task (both excluded), outermost first. */
+    path: z.array(z.string()),
+    task: TaskSummary,
+    /** The task has started (startsAt in the past or unset): nothing more will be collected. */
+    ended: z.boolean(),
+  })
+  .meta({ id: 'WatchListItem' });
+
+export const WatchList = z
+  .object({ items: z.array(WatchListItem) })
+  .meta({ id: 'WatchList', description: "All of the owner's watches: upcoming by start time, then ended (latest first)." });
+
 export const Project = z
   .object({
     id: z.uuid(),
