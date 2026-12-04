@@ -58,31 +58,28 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 
 ### 数据
 
-新增三张表，结构对应 `tasks` 和 `prerequisites`：
+（实现计划阶段的修订：执行的树直接存进现有的 `tasks` / `prerequisites` 表，不再另建 `run_steps` / `run_prerequisites`。这样分级浏览、拖动重排、移动、新建、编辑、出发前要办、监测的接口和 iOS 界面都能原样复用。行为不变。）
 
 **`runs`**
 
 | 字段 | 说明 |
 |---|---|
 | `id` | uuid |
-| `projectId` | 来源 project。project 删除时级联删除它的执行 |
-| `name` | 默认是 project 名，加上开始日期（如「京都 12/10」），可以改 |
-| `startsAt` | 这次执行的开始时刻（带时区） |
-| `timeZone` | 开始时从 project 复制 |
-| `currency` | 开始时从 project 复制 |
-| `finishedAt` | 空表示进行中 |
-| `createdAt` | 创建时间 |
+| `projectId` | 来源 project，project 删除时级联删除 |
+| `name` | 默认是 project 名 + 开始日期（如「京都 12/10」），可以改 |
+| `finishedAt` | 空 = 进行中 |
+| `createdAt` | |
 
-**`run_steps`**：邻接表结构，和 `tasks` 一样。每个执行有一个根节点，`parentId` 为空。
+执行的开始时刻就是执行根任务的 `startsAt`。时区和汇总货币沿用 project 的设置，不单独复制（修订）。
 
-- `id`、`runId`、`parentId`、`position`
-- `sourceTaskId`：来自哪个 project 任务，只作记录，不建外键。project 任务删除后不影响执行。临时加的步骤为空。
-- 内容字段从 `tasks` 原样复制：`name`、`short`、`place`、`address`、`lat`、`lng`、`durationMinutes`、`costAmount`、`costCurrency`
-- 固定时刻：`startsAt`（带时区，可空），只在执行里设置
-- `completedAt`、`skippedAt`
-- `childrenVersion`：并发控制，做法同 `tasks`
+**`tasks` 新增列**
 
-**`run_prerequisites`**：结构同 `prerequisites`，外键指向 `run_steps`。复制时 `doneAt` 清空。
+- `runId`：空 = project 模板里的任务；非空 = 属于这次执行（外键 → `runs`，级联删除）。
+- `sourceTaskId`：执行任务来自哪个模板任务，只作记录，不建外键；临时加的为空。
+- `skippedAt`：跳过时间。
+- 根任务唯一约束改为：每个 project 一个模板根（`runId` 为空），每个执行一个根。
+
+`completedAt`、`startsAt`、`prerequisites.doneAt` 和监测只对执行任务有意义；模板任务上写这些一律 409。
 
 ### 开始一次执行
 
