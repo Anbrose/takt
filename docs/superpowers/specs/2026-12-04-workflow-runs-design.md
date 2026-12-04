@@ -19,8 +19,7 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
    - **临时加步骤**：任意位置都能加。
    - **改内容**：名字、地点、耗时、花费、固定时刻、出发前要办，都能改。
 5. 「做到哪一步」按执行计算：当前步骤是这次执行里第一个既没完成、也没跳过的叶子步骤。
-6. 每一步的预计时刻按这次执行的开始时间推算。
-7. 新闻监测跟着执行走：在执行步骤的实际时刻之前收集消息。
+6. **时刻和新闻监测只存在于执行里。** project 是还没开始实施的原型，只记步骤、顺序、地点、耗时、花费和出发前要办，不记时刻，也不监测。执行有真实的开始时间，可以给步骤设固定时刻，每一步的预计时刻按开始时间推算，监测也开在执行步骤上。
 
 ## 不做
 
@@ -79,7 +78,7 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 - `id`、`runId`、`parentId`、`position`
 - `sourceTaskId`：来自哪个 project 任务，只作记录，不建外键。project 任务删除后不影响执行。临时加的步骤为空。
 - 内容字段从 `tasks` 原样复制：`name`、`short`、`place`、`address`、`lat`、`lng`、`durationMinutes`、`costAmount`、`costCurrency`
-- 固定时刻：`startDay` 和 `startTime`，含义见下节「时刻」
+- 固定时刻：`startsAt`（带时区，可空），只在执行里设置
 - `completedAt`、`skippedAt`
 - `childrenVersion`：并发控制，做法同 `tasks`
 
@@ -89,19 +88,14 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 
 1. 在一个事务里读 project 的整棵树，逐个复制成 `run_steps` 和 `run_prerequisites`，顺序保持不变。
 2. 根步骤的开始时刻等于用户选的 `runs.startsAt`。
-3. 复制 watch 设置，见下文「新闻监测」。
-4. 空 project（没有任何叶子任务）不能开始。
+3. 空 project（没有任何叶子任务）不能开始。
 
-### 时刻：project 不再记绝对日期
+### 时刻：只在执行里
 
-现在的 `tasks.starts_at` 是绝对时间，不适合重复跑的模板。改成**相对于执行开始的「第几天 + 钟点」**：
-
-- `tasks.starts_at` 换成 `start_day`（整数，0 表示第一天）和 `start_time`（`HH:MM`，按 project 时区）。两个字段要么都有，要么都空。
-- 根任务只记 `start_time`，作为新执行的默认开始钟点。开始执行时由用户选日期，钟点默认取这个值。
-- 执行里的固定时刻换算成绝对时间：开始日期 + `start_day` 天，再取 `start_time`（按执行的时区）。
-- project 的计划视图照常推算时刻，显示为「第几天 + 钟点」。只有一天的 project 只显示钟点。
-- `packages/core` 的 `schedule()` 继续接收绝对时间。project 视图用一个虚拟的第 0 天来算，执行视图用真实开始时间来算。
-- **迁移**（我的决定）：对每个 project，把树里最早的 `starts_at` 按 project 时区换算出日期，作为第 0 天。这样 `start_day` 不会是负数。每个 `starts_at` 都按 project 时区换算成「相对天数 + 钟点」。根任务原来有 `starts_at` 的，钟点作为默认开始钟点。`start_day` 有约束：必须 ≥ 0。
+- project 任务上删除 `tasks.starts_at`。project 只保留耗时和花费，计划视图显示耗时和花费的汇总，**不显示钟点**。
+- `run_steps.startsAt` 是执行里步骤的固定时刻（绝对时间），根步骤的开始时刻就是 `runs.startsAt`。执行视图用 `packages/core` 的 `schedule()` 按执行的开始时间推算每一步的时刻，固定时刻的处理规则和原来一样。
+- 改 `runs.startsAt` 时，**我的决定**：步骤上的固定时刻随之平移相同的时长。这样整个行程整体挪到另一天，相对关系不变。
+- **迁移**：删除 `tasks.starts_at` 这一列，现有的值丢弃。
 
 ### 执行里的操作
 
@@ -128,16 +122,13 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 
 ### 新闻监测
 
-- project 任务上的 watch 只是**模板设置**（提前量和关键词），本身不再收集。
-- 开始执行时，有 watch 设置的任务把设置复制到对应的执行步骤上，成为真正的 watch。
-- **我的决定**：watch 的时刻只看步骤的**固定时刻**（`startDay` + `startTime` 换算成这次执行里的绝对时间），不看按顺序推算出来的时刻。这和原 watch 设计一致：没有固定时刻就不能开 watch。服务端不需要路程模型。改执行开始时间、改步骤固定时刻时，重新计算这个步骤的 `nextCheckAt`。
-- 其余规则不变：提前量、到时刻停止、步骤完成后停止。跳过的步骤也停止，恢复后继续。
-- **我的决定**：进行中执行的步骤可以自由开、改、关 watch，临时加的步骤也可以。project 任务上改 watch 模板，只影响以后新开的执行。
-- **我的决定**：开始执行时，如果复制过来的 watch 会超过同时监测上限，执行照常开始。超出的那部分 watch 按步骤顺序关闭，设置保留，用户可以之后手动打开。开始接口的返回里带上被关闭的数量。
-- 未读条目的提示放在执行步骤列表上。project 行汇总它所有进行中执行的未读数。
-- 数据：`task_watches` 只保留模板字段（`lead`、`keywords`），调度字段（`nextCheckAt` 等）移走。新建 `run_step_watches`（结构同原 `task_watches`，主键改为 `runStepId`）和 `run_watch_items`（结构同原 `watch_items`）。tick 引擎改为扫描 `run_step_watches`。
+- 监测只存在于执行步骤上。project 任务没有监测，也没有监测模板，开始执行时没有东西要复制。
+- 规则沿用原 watch 设计，只是对象从任务换成执行步骤：只有设了固定时刻的步骤才能开监测；按提前量开始收集；到时刻、步骤完成或跳过时停止，恢复跳过后继续。改固定时刻或执行开始时间时，重新计算 `nextCheckAt`。
+- 已完成的执行不再收集。已经收集到的条目保留，可以查看。
+- 数据：`task_watches` 和 `watch_items` 改名为 `run_step_watches` 和 `run_watch_items`，外键改为指向 `run_steps`。tick 引擎改为扫描执行步骤。
 - 每月用量上限（`watch_usage`）按 owner 统计，不变。同时监测的数量上限改为按进行中执行的步骤计算。
-- **我的决定**：迁移时丢弃现有 watch 已经收集到的条目（`watch_items`），只保留设置。
+- 未读条目的提示放在执行步骤列表上。project 行汇总它所有进行中执行的未读数。
+- **迁移**：现有挂在 project 任务上的监测和已收集的条目全部删除。
 
 ### 准备清单
 
@@ -145,7 +136,7 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 
 ### 退役的东西
 
-- `tasks.completed_at`、`prerequisites.done_at` 和接口 `getRun`、`completeTask`、`reopenTask`、`resetRun` 都删除。
+- `tasks.completed_at`、`tasks.starts_at`、`prerequisites.done_at`、project 任务上的监测（`TaskEditSheet` 里的开始时间和监测区块） 和接口 `getRun`、`completeTask`、`reopenTask`、`resetRun` 都删除。
 - 新接口挂在 `/runs/...` 和 `/run-steps/...` 下。
 - **我的决定**：现有 project 里已经勾掉的进度丢弃，不迁移成执行。
 
@@ -160,7 +151,8 @@ Project 是一套**会在不同时间重复跑的流程**。现在的「进行�
 - `PATCH`、`DELETE /run-steps/{stepId}`，`PUT .../children/order`，`POST .../move`：对应 project 任务的同名操作。
 - `POST`、`DELETE /run-steps/{stepId}/complete`，`POST`、`DELETE /run-steps/{stepId}/skip`：完成和跳过。
 - `PATCH /run-prerequisites/{id}`：出发前要办的勾选和编辑。
-- watch：`/tasks/{taskId}/watch` 只读写模板（`lead`、`keywords`）。`/run-steps/{stepId}/watch`（含条目、已读）承担原来 watch 接口的全部功能。
+- watch：原 `/tasks/{taskId}/watch` 系列接口删除，改为 `/run-steps/{stepId}/watch`（含条目、已读），功能不变。
+- project 任务的创建和编辑接口去掉 `startsAt`。
 
 ### iOS 界面（方向，细节在画布上定）
 
