@@ -3766,6 +3766,9 @@
           },
           "watchBelow": {
             "type": "boolean"
+          },
+          "added": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3955,6 +3958,9 @@
             "$ref": "#/components/schemas/WatchBadge"
           },
           "watchBelow": {
+            "type": "boolean"
+          },
+          "added": {
             "type": "boolean"
           },
           "parentId": {

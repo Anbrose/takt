@@ -12,8 +12,9 @@ public struct RunScreen: View {
     /// 编辑: the run's own task list.
     let onEdit: (Run) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
-    /// Measured card heights by step id (the next step sits below the current one's bottom).
-    @State private var heights: [String: CGFloat] = [:]
+    /// Resting heights of each step's card as current and as next, measured on hidden copies (never on the cards
+    /// being animated), so every target position is known before anything moves.
+    @State private var heights: [TimelineLayout.HeightKey: CGFloat] = [:]
 
     public init(model: RunModel, projectName: String, onBack: @escaping () -> Void, onEdit: @escaping (Run) -> Void) {
         self.model = model
@@ -100,14 +101,14 @@ public struct RunScreen: View {
             FlowLink(reduce: reduce, paused: !layout.linkShown)
                 .offset(x: TimelineLayout.railX - 6, y: layout.linkTop)
                 .opacity(layout.linkShown ? 1 : 0)
-            ForEach(layout.items) { item in
+            // Until the resting heights are in, nothing shows (so nothing slides in from a guessed place).
+            ForEach(layout.ready ? layout.items : []) { item in
                 TimelineItem(
                     item: item, time: model.timeText(item.step, among: steps), leg: item.role == .next ? legText : nil,
                     busy: model.busy, reduce: reduce,
                     onDone: { Task { await model.complete() } },
                     onSkip: { if let id = model.current?.id { Task { await model.skip(id) } } }
                 )
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[item.id] = $0 }
                 .scaleEffect(reduce ? 1 : item.scale, anchor: UnitPoint(x: 20 / 358, y: 0))
                 .offset(y: item.y)
                 .opacity(item.opacity)
@@ -121,6 +122,7 @@ public struct RunScreen: View {
                 .offset(y: TimelineLayout.anchor)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(alignment: .topLeading) { probes(steps) }
         // 减少动态效果: nothing slides; the timeline cross-fades to its new state.
         let key = "\(model.current?.id ?? "")|\(model.isFinished)"
         return ZStack {
@@ -132,7 +134,7 @@ public struct RunScreen: View {
         }
         // Each change of the run moves everything at once, along one curve; heights measured after it follow
         // on the same curve, from wherever they are.
-        .animation(reduce ? Motion.fade : Motion.timeline, value: layout)
+        .animation(reduce ? Motion.fade : Self.timelineCurve, value: layout)
         .overlay(alignment: .top) {
             LinearGradient(colors: [Palette.bg, Palette.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 72)
@@ -144,6 +146,38 @@ public struct RunScreen: View {
                 .allowsHitTesting(false)
         }
         .clipped()
+    }
+
+    /// Hidden, unanimated copies of every step's card as current and as next, measured at rest.
+    private func probes(_ steps: [RunModel.Step]) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(steps) { s in
+                ForEach([TimelineLayout.Role.current, .next], id: \.self) { role in
+                    TimelineItem(
+                        item: .init(step: s, role: role, y: 0, scale: 1, opacity: 1), time: model.timeText(s, among: steps),
+                        leg: nil, busy: false, reduce: true, probe: true, onDone: {}, onSkip: {})
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            heights[.init(id: s.id, role: role)] = h
+                        }
+                }
+            }
+        }
+        .padding(.horizontal, Metrics.gutter)
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .transaction { $0.animation = nil }
+    }
+
+    /// `Motion.timeline`; debug builds slow it down with the `TaktSlowMotion` default (e.g. `-TaktSlowMotion 10`
+    /// as a launch argument), for checking the motion frame by frame.
+    static var timelineCurve: Animation {
+        #if DEBUG
+        let k = UserDefaults.standard.double(forKey: "TaktSlowMotion")
+        if k > 1 { return Motion.timeline.speed(1 / k) }
+        #endif
+        return Motion.timeline
     }
 
     /// "58 km · 1 小时 10 分"; nil when neither is known.
@@ -186,7 +220,12 @@ public struct RunScreen: View {
 /// Where each step sits (prototype `renderVals().tl`): the current card at `anchor`, done steps 46 pt apart above
 /// it, the next card `gap` below the current one's bottom, later lines 50 pt apart below that.
 struct TimelineLayout: Equatable {
-    enum Role: Equatable { case past, current, next, later, hidden }
+    enum Role: Hashable { case past, current, next, later, hidden }
+
+    struct HeightKey: Hashable {
+        var id: String
+        var role: Role
+    }
 
     struct Item: Equatable, Identifiable {
         var step: RunModel.Step
@@ -207,11 +246,15 @@ struct TimelineLayout: Equatable {
     var railDone: CGFloat = 0
     var linkTop: CGFloat = 0
     var linkShown = false
+    /// The resting heights the positions depend on are known.
+    var ready = true
 
-    init(steps: [RunModel.Step], finished: Bool, heights: [String: CGFloat]) {
+    init(steps: [RunModel.Step], finished: Bool, heights: [HeightKey: CGFloat]) {
         let ci = steps.firstIndex { $0.state == .current } ?? (finished ? steps.count : steps.firstIndex { $0.state == .upcoming } ?? steps.count)
         let anchor = Self.anchor
-        let curH = ci < steps.count ? heights[steps[ci].id] ?? 180 : 0
+        let curRest = ci < steps.count ? heights[HeightKey(id: steps[ci].id, role: .current)] : 0
+        let curH = curRest ?? 180
+        if curRest == nil { ready = false }
         let nextY = anchor + curH + Self.gap
         var nextH: CGFloat = 80
         var rank = 0
@@ -228,7 +271,7 @@ struct TimelineLayout: Equatable {
                 placed[s.id] = Item(step: s, role: .hidden, y: nextY, scale: 0.97, opacity: 0)
             } else if rank == 0 {
                 placed[s.id] = Item(step: s, role: .next, y: nextY, scale: 1, opacity: 0.92)
-                nextH = heights[s.id] ?? 80
+                if let h = heights[HeightKey(id: s.id, role: .next)] { nextH = h } else { ready = false }
                 rank = 1
             } else {
                 let o: Double = rank <= 3 ? [0.5, 0.3, 0.15][rank - 1] : 0
@@ -323,8 +366,12 @@ private struct TimelineItem: View {
     let leg: String?
     let busy: Bool
     let reduce: Bool
+    /// A hidden copy measured for its resting height: no buttons, no identifiers.
+    var probe = false
     let onDone: () -> Void
     let onSkip: () -> Void
+    /// The leg last shown, kept while the chip fades out (only its opacity changes).
+    @State private var lastLeg: String?
 
     private var role: TimelineLayout.Role { item.role }
     private var cur: Bool { role == .current }
@@ -376,7 +423,7 @@ private struct TimelineItem: View {
                     .strikethrough(skipped, color: Palette.muted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier(cur ? "step.current" : "step.\(item.step.name)")
+                    .accessibilityIdentifier(probe ? "" : cur ? "step.current" : "step.\(item.step.name)")
                     .accessibilityValue(skipped ? "已跳过" : item.step.state == .completed ? "已完成" : "")
                 Text(time ?? "")
                     .font(.system(size: 13, weight: .semibold))
@@ -412,7 +459,7 @@ private struct TimelineItem: View {
     private var actions: some View {
         ZStack {
             Color.clear.frame(height: 52)
-            if cur { buttons.transition(.opacity) }
+            if cur && !probe { buttons.transition(.opacity) }
         }
     }
 
@@ -448,7 +495,7 @@ private struct TimelineItem: View {
     private var legChip: some View {
         HStack(spacing: 6) {
             Image(systemName: "tram").font(.system(size: 12, weight: .semibold))
-            Text(leg ?? "").monospacedDigit()
+            Text(leg ?? lastLeg ?? "").monospacedDigit()
         }
         .font(.system(size: 13, weight: .bold))
         .foregroundStyle(Palette.accentText)
@@ -457,6 +504,7 @@ private struct TimelineItem: View {
         .background(Palette.soft, in: Capsule())
         .opacity(nxt && leg != nil ? 1 : 0)
         .accessibilityHidden(!(nxt && leg != nil))
+        .onChange(of: leg, initial: true) { _, l in if let l { lastLeg = l } }
     }
 }
 

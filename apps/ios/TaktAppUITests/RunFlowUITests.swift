@@ -89,6 +89,24 @@ final class RunFlowUITests: XCTestCase {
         }
         XCTAssertEqual(row("东京").value as? String, "已跳过")
         snap("执行 · 编辑")
+
+        // A step added in the run can be deleted (删除 → 确认删除); copied ones only offer 跳过.
+        // The project's own (hidden, covered) + is in the tree too.
+        app.buttons.matching(NSPredicate(format: "label == %@", "新建")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("临时")
+        app.buttons["添加"].tap()
+        XCTAssertTrue(row("临时").waitForExistence(timeout: 3))
+        row("临时").swipeLeft()
+        let delete = app.buttons["删除：临时"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 2))
+        delete.tap()
+        let confirm = app.buttons["确认删除：临时"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 2))
+        confirm.tap()
+        XCTAssertTrue(gone(row("临时")))
         tapBack(app)
         expectCurrent("大阪城天守阁", "9 / 14")
 

@@ -32,8 +32,8 @@ export async function createProject(
   });
 }
 
-function treeTask(l: Loaded, badges: Awaited<ReturnType<typeof treeBadges>>) {
-  return { ...summaryOf(l, badges), parentId: l.row.parentId, position: l.row.position };
+function treeTask(l: Loaded, badges: Awaited<ReturnType<typeof treeBadges>>, byId: Map<string, Loaded>) {
+  return { ...summaryOf(l, badges, byId), parentId: l.row.parentId, position: l.row.position };
 }
 
 /** Every task of a tree, parent-first: breadth-first from the root, siblings by position. */
@@ -42,7 +42,7 @@ export function treeTasks(tree: ProjectTree, badges: Awaited<ReturnType<typeof t
   for (let queue = [tree.root]; queue.length; ) {
     const next = [];
     for (const l of queue) {
-      out.push(treeTask(l, badges));
+      out.push(treeTask(l, badges, tree.byId));
       next.push(...l.node.children.map((c) => tree.byId.get(c.id)!));
     }
     queue = next;

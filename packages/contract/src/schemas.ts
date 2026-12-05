@@ -111,6 +111,11 @@ export const TaskSummary = z
     watch: WatchBadge.nullable().optional(),
     /** Some descendant has unseen watch news. Optional for older servers; the server always sends it. */
     watchBelow: z.boolean().optional(),
+    /**
+     * Added during the run, with nothing copied from the project below it: it can be deleted (copied steps can
+     * only be skipped). Always false in a project template. Optional for older servers.
+     */
+    added: z.boolean().optional(),
   })
   .meta({
     id: 'TaskSummary',

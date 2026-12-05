@@ -355,9 +355,14 @@ describe('runs', () => {
       body: { error: 'template_step' },
     });
     const added = await call('POST', `/tasks/${id('osaka')}/children`, { name: '超市' });
+    expect(added.body.added).toBe(true);
     // An added stage holding a copied step cannot be deleted either.
     const stage = await call('POST', `/tasks/${id('osaka')}/children`, { name: '组' });
     await call('POST', `/tasks/${id('usj')}/move`, { parentTaskId: stage.body.id });
+    // Rows say which steps can be deleted.
+    const rows = (await call('GET', `/tasks/${id('osaka')}/children`)).body.children as { id: string; added: boolean }[];
+    const addedOf = (taskId: string) => rows.find((c) => c.id === taskId)?.added;
+    expect([addedOf(added.body.id), addedOf(stage.body.id), addedOf(id('castle'))]).toEqual([true, false, false]);
     expect((await call('DELETE', `/tasks/${stage.body.id}`)).body.error).toBe('template_step');
     const del = await call('DELETE', `/tasks/${added.body.id}`);
     expect(del.status).toBe(200);

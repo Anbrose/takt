@@ -183,9 +183,6 @@ public actor InMemoryBackend: TaktBackend {
         guard let node = nodes[id] else { throw notFound }
         try assertWritable(id, .edit)
         // A run keeps every step it was started with (they can only be skipped).
-        func copied(_ id: String) -> Bool {
-            nodes[id]?.source != nil || (nodes[id]?.children ?? []).contains(where: copied)
-        }
         let run = runIndex(of: id)
         if run != nil, node.parent != nil, copied(id) {
             throw BackendError.api(status: 409, code: "template_step", message: "Copied steps can be skipped, not deleted")
@@ -742,7 +739,13 @@ public actor InMemoryBackend: TaktBackend {
         s.skipped = isSkipped(id)
         s.watch = watches[id] == nil ? nil : WatchBadge(newCount: newCount(id), paused: false)
         s.watchBelow = newsBelow(id)
+        s.added = runIndex(of: id) != nil && n.parent != nil && !copied(id)
         return s
+    }
+
+    /// A run task that is, or holds, a step copied from the project.
+    private func copied(_ id: String) -> Bool {
+        nodes[id]?.source != nil || (nodes[id]?.children ?? []).contains(where: copied)
     }
 
     /// A project as the API returns it: news and the count of its active runs (only their tasks are watched).

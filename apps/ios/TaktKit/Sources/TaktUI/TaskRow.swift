@@ -13,6 +13,8 @@ struct TaskRow: View {
     var leg = ""
     /// 左滑: the red 删除 button is showing over the handle.
     var revealed = false
+    /// A step added in the run: its 删除 was tapped once and now reads 确认删除.
+    var confirming = false
     /// The dragged row would go into this one if released now: outlined and tinted.
     var nestOn = false
     /// Outlined for a moment (a task was just put into it, or it is a search hit).
@@ -30,6 +32,8 @@ struct TaskRow: View {
     var onSwipe: (_ open: Bool) -> Void = { _ in }
     /// 删除, or in a run 跳过 / 恢复.
     var onDelete: () -> Void = {}
+    /// VoiceOver's 删除 on a step added in the run (no second tap to confirm).
+    var onDeleteNow: () -> Void = {}
     /// The name: opens 编辑任务.
     var onEdit: () -> Void = {}
     /// The new-news pill: opens 消息.
@@ -130,17 +134,35 @@ struct TaskRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("row.\(task.name)")
         .accessibilityValue(run ? (skipped ? "已跳过" : task.completed ? "已完成" : "") : "")
-        .accessibilityAction(named: swipeTitle) { onDelete() }
+        .accessibilityAction(named: swipeTitle) { deletable ? onDeleteNow() : onDelete() }
     }
 
     private var skipped: Bool { run && task.skipped }
-    private var swipeTitle: String { run ? (task.skipped ? "恢复" : "跳过") : "删除" }
+    /// A run's step added there (not copied from the project) can be deleted; copied ones only skipped.
+    private var deletable: Bool { run && task.added == true }
+    private var swipeTitle: String { run && !deletable ? (task.skipped ? "恢复" : "跳过") : "删除" }
 
     /// Slides in from the right edge and covers the drag handle. Hidden = not in the hierarchy at
     /// all (as with the sheets), so VoiceOver and UI tests never find it; VoiceOver users get the
     /// row's 删除 action instead.
     @ViewBuilder private var deleteButton: some View {
-        if revealed && run {
+        if revealed && deletable {
+            Button(action: onDelete) {
+                Text(confirming ? "确认删除" : "删除")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: confirming ? 116 : 80)
+                    .frame(maxHeight: .infinity)
+                    .background(Palette.danger)
+                    .contentTransition(.opacity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(confirming ? "确认删除" : "删除")：\(task.name)")
+            .transition(.move(edge: .trailing))
+        } else if revealed && run {
             Button(action: onDelete) {
                 Text(swipeTitle)
                     .font(.system(size: 15, weight: .bold))

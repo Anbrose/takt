@@ -325,6 +325,28 @@ private func names(_ m: LevelModel) -> [String] { m.items.map(\.name) }
         #expect(m.notice == nil)
     }
 
+    @Test func onlyStepsAddedInTheRunCanBeDeleted() async throws {
+        let (m, _) = try await osakaModel(inRun: true)
+        #expect(m.items.allSatisfy { $0.added == false })
+        #expect(await m.create(name: "超市", place: "", prerequisites: []))
+        let added = try #require(m.items.last)
+        #expect(added.name == "超市" && added.added == true)
+        await m.load()
+        #expect(m.items.last?.added == true) // as the level lists it
+        await m.delete(added.id)
+        #expect(!m.items.contains { $0.id == added.id } && m.notice == nil)
+        // A copied step is refused and comes back.
+        let copied = m.items[0].id
+        await m.delete(copied)
+        #expect(m.items.contains { $0.id == copied } && m.notice == "删除失败")
+    }
+
+    @Test func templateTasksAreNeverAdded() async throws {
+        let (m, _) = try await osakaModel()
+        #expect(await m.create(name: "超市", place: "", prerequisites: []))
+        #expect(m.items.allSatisfy { $0.added != true })
+    }
+
     @Test func aRefusedStateChangeRollsBack() async throws {
         let (m, backend) = try await osakaModel(inRun: true)
         let a = m.items[0].id

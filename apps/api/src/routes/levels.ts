@@ -12,6 +12,7 @@ import {
   breadcrumb,
   costOf,
   inTree,
+  isCopied,
   loadTask,
   summaryOf,
   treeOfTask,
@@ -28,7 +29,7 @@ async function level(db: Db, tree: ProjectTree, l: Loaded, ctx?: WatchCtx) {
     task: { id: l.node.id, name: l.node.name },
     breadcrumb: breadcrumb(l),
     version: l.row.childrenVersion,
-    children: l.node.children.map((c) => summaryOf(tree.byId.get(c.id)!, badges)),
+    children: l.node.children.map((c) => summaryOf(tree.byId.get(c.id)!, badges, tree.byId)),
   };
 }
 
@@ -103,6 +104,8 @@ export async function insertTask(
     startsAt: row!.startsAt?.toISOString() ?? null,
     watch: null,
     watchBelow: false,
+    // Created now: in a run that makes it an added step.
+    added: row!.runId !== null,
   };
 }
 
@@ -235,9 +238,7 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
     const key: TreeKey = { projectId: tree.projectId, runId: tree.runId };
     await assertWritable(db, key, 'edit');
     // A run keeps every step it was started with (they can only be skipped).
-    const copied = (l: Loaded): boolean =>
-      l.row.sourceTaskId !== null || l.node.children.some((c) => copied(tree.byId.get(c.id)!));
-    if (key.runId !== null && task.parent !== null && copied(task))
+    if (key.runId !== null && task.parent !== null && isCopied(task, tree.byId))
       throw new HttpError(409, 'template_step', 'Steps copied from the project can be skipped, not deleted');
     const parentId = await db.transaction(async (tx) => {
       const [row] = await tx

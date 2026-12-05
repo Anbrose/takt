@@ -14,6 +14,11 @@ export interface Loaded {
   parent: Loaded | null;
 }
 
+/** A run task that is, or holds, a step copied from the project (such a task can be skipped, not deleted). */
+export function isCopied(l: Loaded, byId: Map<string, Loaded>): boolean {
+  return l.row.sourceTaskId !== null || l.node.children.some((c) => isCopied(byId.get(c.id)!, byId));
+}
+
 /** Identifies one task tree: a project's template (`runId` null) or one of its runs. */
 export interface TreeKey {
   projectId: string;
@@ -113,8 +118,15 @@ function newsBelow(n: TaskNode, badges: Map<string, z.infer<typeof WatchBadge>>)
   return n.children.some((c) => (badges.get(c.id)?.newCount ?? 0) > 0 || newsBelow(c, badges));
 }
 
-/** The contract's TaskSummary of a loaded task; `badges` covers the task's subtree (see badgesFor). */
-export function summaryOf(l: Loaded, badges: Map<string, z.infer<typeof WatchBadge>> = new Map()) {
+/**
+ * The contract's TaskSummary of a loaded task; `badges` covers the task's subtree (see badgesFor). `byId` (the
+ * loaded tree) lets a run task say whether it was added during the run.
+ */
+export function summaryOf(
+  l: Loaded,
+  badges: Map<string, z.infer<typeof WatchBadge>> = new Map(),
+  byId?: Map<string, Loaded>,
+) {
   const n = l.node;
   return {
     id: n.id,
@@ -133,6 +145,7 @@ export function summaryOf(l: Loaded, badges: Map<string, z.infer<typeof WatchBad
     startsAt: l.row.startsAt?.toISOString() ?? null,
     watch: badges.get(n.id) ?? null,
     watchBelow: badges.size > 0 && newsBelow(n, badges),
+    added: byId !== undefined && l.row.runId !== null && l.row.parentId !== null && !isCopied(l, byId),
   };
 }
 

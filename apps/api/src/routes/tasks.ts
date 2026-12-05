@@ -38,6 +38,6 @@ export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ct
     if (Object.keys(set).length > 0) await db.update(tasks).set(set).where(eq(tasks.id, task.row.id));
     if (body.startsAt !== undefined) await refreshNextCheck(db, task.row.id, ctx.now());
     const { tree: afterTree, task: after } = await loadTask(db, owner, params.taskId);
-    return summaryOf(after, await treeBadges(db, afterTree, ctx));
+    return summaryOf(after, await treeBadges(db, afterTree, ctx), afterTree.byId);
   });
 }

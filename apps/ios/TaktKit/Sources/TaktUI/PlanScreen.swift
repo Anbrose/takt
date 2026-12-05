@@ -300,7 +300,11 @@ struct LevelList: View {
     /// takes touches at once, and a tap on a handle near the top must not move the task up a level.
     @State private var travelled = false
     /// Row whose 删除 button is showing (左滑); one at a time.
-    @State private var swiped: String?
+    @State private var swiped: String? {
+        didSet { if swiped != oldValue { confirming = false } }
+    }
+    /// A run step added there: its 删除 was tapped once (now 确认删除).
+    @State private var confirming = false
 
     /// Points the finger must move before a drag counts as one (for the up zone).
     static let travel: CGFloat = 6
@@ -392,6 +396,11 @@ struct LevelList: View {
         Task { await model.delete(id) }
     }
 
+    /// In a run, a step added there: 删除, then 确认删除.
+    private func deleteAdded(_ id: String) {
+        if confirming { delete(id) } else { Motion.with(Motion.settle, reduce: reduce) { confirming = true } }
+    }
+
     /// In a run: 跳过 / 恢复.
     private func skip(_ task: TaskSummary) {
         Motion.with(Motion.settle, reduce: reduce) { swiped = nil }
@@ -419,6 +428,7 @@ struct LevelList: View {
                     compact: plan.mapOn,
                     leg: legs[task.id] ?? "",
                     revealed: swiped == task.id,
+                    confirming: confirming && swiped == task.id,
                     nestOn: model.nestTarget == task.id,
                     flashing: model.flash == task.id,
                     leaving: model.leaving == task.id,
@@ -437,7 +447,10 @@ struct LevelList: View {
                         guard !model.isEditing else { return }
                         Motion.with(Motion.settle, reduce: reduce) { swiped = open ? task.id : nil }
                     },
-                    onDelete: { plan.isRun ? skip(task) : delete(task.id) },
+                    onDelete: {
+                        if !plan.isRun { delete(task.id) } else if task.added == true { deleteAdded(task.id) } else { skip(task) }
+                    },
+                    onDeleteNow: { delete(task.id) },
                     onEdit: { if !closeSwipe() { onEdit(task) } },
                     onMessages: { if !closeSwipe() { onMessages(task) } },
                     onDragChanged: { dy, y in
