@@ -151,6 +151,19 @@
 - [ ] **上架前必须做**：天气的署名要用 Apple Weather 的标志加法律数据来源链接（`attributionUrl`），现在只是文字链接，App Store 审核会查。
 - [ ] VoiceOver：消息页推入后，被盖住的规划页仍会被 UI 测试找到（`accessibilityHidden` 对它似乎不起作用），需要用 VoiceOver 实际确认。
 
+## 工作流执行（第八阶段，2026-12-06）
+
+- **模型**：项目是模板，「开始」把模板任务树复制成一次执行（`runs` 表）。执行**复用 `tasks` 表**：副本带 `run_id`，并用 `source_task_id` 记录来源，用 `skipped_at` 记录跳过。模板任务的 `run_id` 为空。唯一根索引拆成两个：每个项目一个模板根（`tasks_one_template_root`）、每次执行一个执行根（`tasks_one_run_root`）。删除执行或项目时任务级联删除。
+- **模板上的变化**：模板不再有完成状态，也不再有开始时间的意义。模板接受 `startsAt: null`，是无操作（iOS 隐藏该字段，保持兼容）。前置条件的勾选只在执行里有意义，模板上不能勾。
+- **接口新增**：`GET/POST /projects/{projectId}/runs`（列表、开始）、`GET/PATCH/DELETE /runs/{runId}`（详情、改名/改时间/结束/重开、删除）、`GET /runs/{runId}/tree`、`POST/DELETE /tasks/{taskId}/skip`（跳过、恢复）。
+- **接口移除**：`GET /projects/{projectId}/run` 和 `POST /projects/{projectId}/run/reset`。`POST/DELETE /tasks/{taskId}/complete` 路径不变，但现在只作用于执行里的叶子任务，返回 `RunDetail`。
+- **错误码**：409 `template_only_in_run`（完成、跳过、前置条件勾选、监测只能用在执行里，模板上调用即返回）；409 `run_finished`（改已结束的执行，包括往里导入笔记；要先重开）；409 `template_step`（从模板复制来的步骤只能跳过，不能删除；执行里新加的步骤可以删）；409 `empty_project`（模板没有步骤时不能开始）；400 `cross_tree`（任务只能在自己所在的树里移动，模板和各次执行互不相通）。
+- **跳过**：阶段被跳过时其下所有任务一起跳过；执行视图（current / next / later）略过已跳过的步骤。
+- **自动结束**：所有叶子都完成或跳过时执行自动结束。**删除一个新加的步骤也可能触发自动结束**（剩下的叶子都已完成）。对已结束的执行做上一项或恢复跳过会重开它。
+- **监测只在执行的步骤上**：模板上不再有监测。结束的执行**不再收集**消息（结束或重开都会重新计算监测）；`Project.watchNews` 只统计进行中的执行。
+- **搜索**：只返回模板任务，否则执行副本会让同一个任务重复出现。
+- **迁移 `0005_runs`（不可逆）**：丢弃模板上的开始时间和完成状态、所有前置条件的勾选、模板上的监测及其消息。部署顺序：先建 Neon 分支快照，再跑迁移，然后才部署新 API（旧 API 读新表结构会出错，新 API 也依赖迁移）。iOS 要和 API 一起发，旧版本调用已移除的 `/run` 会 404。
+
 ## 部署（2026-12-03 合入 main）
 
 - **来源**：线上 `takt-api` 之前是从另一个工作区（`Backendhost-2`，未提交）部署的。这次把其中和部署有关的部分搬进 main：`Dockerfile`、`.dockerignore`、`scripts/deploy-api.sh`、API 口令、iOS 发送口令。那个工作区本身没动。
