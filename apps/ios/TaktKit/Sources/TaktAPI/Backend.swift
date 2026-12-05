@@ -24,6 +24,14 @@ public typealias WatchItem = Components.Schemas.WatchItem
 public typealias WatchWeather = Components.Schemas.WatchWeather
 public typealias WatchBadge = Components.Schemas.WatchBadge
 public typealias WatchLead = Components.Schemas.WatchLead
+public typealias Run = Components.Schemas.Run
+public typealias RunList = Components.Schemas.RunList
+public typealias RunDetail = Components.Schemas.RunDetail
+public typealias RunState = Components.Schemas.RunState
+public typealias RunStep = Components.Schemas.RunStep
+public typealias RunTask = Components.Schemas.RunTask
+public typealias NextStep = Components.Schemas.NextStep
+public typealias TaskPrerequisite = Components.Schemas.TaskPrerequisite
 
 /// Task fields an edit can remove. The generated encoder drops nil, so a cleared field is sent
 /// as an explicit JSON `null` instead (see `ClearFieldsMiddleware`).
@@ -143,6 +151,31 @@ public protocol TaktBackend: Sendable {
     func deleteWatch(_ taskId: String) async throws -> WatchView
     /// Marks the collected news as seen (badge newCount back to 0).
     func seenWatch(_ taskId: String) async throws -> WatchView
+
+    // Runs (执行): a project is a template; a run is a snapshot copy of its task tree.
+    // Template tasks reject run-only writes (start time, completion, skip, prerequisite tick, watch) with
+    // 409 template_only_in_run; a finished run rejects edits with 409 run_finished.
+    /// Active (by start, ascending) and finished (by finish, newest first).
+    func runs(_ projectId: String) async throws -> RunList
+    /// 开始: copies the project's tree into a new run starting at `startsAt`. `name` nil = project name + M/D.
+    /// Errors: 409 empty_project; 404 not_found.
+    func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run
+    func run(_ runId: String) async throws -> RunDetail
+    /// Fields set change. `startsAt` shifts every fixed start in the run by the same amount; `finished`
+    /// true ends the run, false reopens it.
+    func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail
+    /// Deletes the run and its task tree; the project is untouched.
+    func deleteRun(_ runId: String) async throws
+    /// Every task of the run (root included), parent-first then by position.
+    func runTree(_ runId: String) async throws -> ProjectTree
+    /// 完成 a run leaf. Errors: 409 template_only_in_run, root_task, not_a_leaf.
+    func complete(_ taskId: String) async throws -> RunDetail
+    /// 上一项: a run leaf not done again (reopens a finished run).
+    func reopen(_ taskId: String) async throws -> RunDetail
+    /// 跳过 a run task (a stage skips everything below it).
+    func skip(_ taskId: String) async throws -> RunDetail
+    /// 恢复 a skipped run task (reopens a finished run).
+    func unskip(_ taskId: String) async throws -> RunDetail
 }
 
 extension TaktBackend {
@@ -214,6 +247,7 @@ public struct LiveBackend: TaktBackend {
         case .created(let r): return try r.body.json
         case .badRequest(let r): throw err(400, try r.body.json)
         case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }
@@ -235,6 +269,7 @@ public struct LiveBackend: TaktBackend {
         case .ok(let r): return try r.body.json
         case .badRequest(let r): throw err(400, try r.body.json)
         case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }
@@ -246,6 +281,7 @@ public struct LiveBackend: TaktBackend {
         case .ok(let r): return try r.body.json
         case .badRequest(let r): throw err(400, try r.body.json)
         case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }
@@ -259,6 +295,7 @@ public struct LiveBackend: TaktBackend {
             return (result.from, result.to)
         case .badRequest(let r): throw err(400, try r.body.json)
         case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }
@@ -463,6 +500,99 @@ public struct LiveBackend: TaktBackend {
         switch try await client.seenWatch(path: .init(taskId: taskId)) {
         case .ok(let r): return try r.body.json
         case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    // MARK: Runs
+
+    public func runs(_ projectId: String) async throws -> RunList {
+        switch try await client.listRuns(path: .init(projectId: projectId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run {
+        switch try await client.startRun(
+            path: .init(projectId: projectId), body: .json(.init(startsAt: startsAt, name: name))
+        ) {
+        case .created(let r): return try r.body.json.run
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func run(_ runId: String) async throws -> RunDetail {
+        switch try await client.getRun(path: .init(runId: runId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail {
+        switch try await client.updateRun(
+            path: .init(runId: runId), body: .json(.init(name: name, startsAt: startsAt, finished: finished))
+        ) {
+        case .ok(let r): return try r.body.json
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func deleteRun(_ runId: String) async throws {
+        switch try await client.deleteRun(path: .init(runId: runId)) {
+        case .ok: return
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func runTree(_ runId: String) async throws -> ProjectTree {
+        switch try await client.getRunTree(path: .init(runId: runId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func complete(_ taskId: String) async throws -> RunDetail {
+        switch try await client.completeTask(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func reopen(_ taskId: String) async throws -> RunDetail {
+        switch try await client.reopenTask(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func skip(_ taskId: String) async throws -> RunDetail {
+        switch try await client.skipTask(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func unskip(_ taskId: String) async throws -> RunDetail {
+        switch try await client.unskipTask(path: .init(taskId: taskId)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }

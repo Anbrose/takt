@@ -71,7 +71,7 @@ private func osaka() async throws -> (LevelModel, InMemoryBackend) {
 
     @Test func placesWithoutAnAddressFallBackToCoordinates() {
         let t = TaskSummary(id: "x", name: "x", short: "x", place: "某处", address: "", lat: 34.5, lng: 135.25,
-                            completed: false, prerequisites: [], childCount: 0, watchBelow: false)
+                            completed: false, skipped: false, prerequisites: [], childCount: 0, watchBelow: false)
         #expect(MapsLink.query(t) == "34.5,135.25")
     }
 

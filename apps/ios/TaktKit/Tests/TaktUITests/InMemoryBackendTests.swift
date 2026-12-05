@@ -28,6 +28,17 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
     return (b, p.rootTaskId, osaka, tokyo, a, c)
 }
 
+/// The same tree, started as a run: every id is the run's copy (`root` = the run root).
+private func runTree() async throws
+    -> (b: InMemoryBackend, run: Run, root: String, osaka: String, tokyo: String, a: String, c: String) {
+    let t = try await tree()
+    let p = try await t.b.projects()[0]
+    let run = try await t.b.startRun(p.id, startsAt: Date().addingTimeInterval(3600), name: nil)
+    func copy(_ id: String) async throws -> String { try #require(await t.b.copyOf(id, in: run.id)) }
+    return (t.b, run, run.rootTaskId, try await copy(t.osaka), try await copy(t.tokyo), try await copy(t.a),
+            try await copy(t.c))
+}
+
 @Suite struct InMemoryBackendTests {
     @Test func moveIntoAndBack() async throws {
         let t = try await tree()
@@ -64,7 +75,7 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
         await expectError(404, "not_found") { _ = try await t.b.moveTask(t.a, to: "nope", before: nil) }
         await expectError(400, "bad_before") { _ = try await t.b.moveTask(t.a, to: t.tokyo, before: t.c) }
         let other = try await t.b.createProject(name: "别的")
-        await expectError(400, "cross_project") { _ = try await t.b.moveTask(t.a, to: other.rootTaskId, before: nil) }
+        await expectError(400, "cross_tree") { _ = try await t.b.moveTask(t.a, to: other.rootTaskId, before: nil) }
     }
 
     @Test func importBefore() async throws {
@@ -109,7 +120,7 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
     }
 
     @Test func watchRules() async throws {
-        let t = try await tree()
+        let t = try await runTree()
         await expectError(409, "root_task") { _ = try await t.b.putWatch(t.root, lead: ._1d, keywords: []) }
         await expectError(409, "no_starts_at") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []) }
         _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(startsAt: Date().addingTimeInterval(86_400)))
@@ -141,13 +152,13 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
     }
 
     @Test func watchRejectsAPastStart() async throws {
-        let t = try await tree()
+        let t = try await runTree()
         _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(startsAt: Date().addingTimeInterval(-60)))
         await expectError(409, "no_starts_at") { _ = try await t.b.putWatch(t.osaka, lead: ._1d, keywords: []) }
     }
 
     @Test func watchBadges() async throws {
-        let t = try await tree()
+        let t = try await runTree()
         _ = try await t.b.updateTask(t.a, UpdateTaskBody(startsAt: Date().addingTimeInterval(86_400)))
         _ = try await t.b.putWatch(t.a, lead: ._1d, keywords: ["大阪城"])
         #expect(try await t.b.level(t.osaka).children.first?.watch == WatchBadge(newCount: 0, paused: false))
@@ -158,13 +169,192 @@ private func tree() async throws -> (b: InMemoryBackend, root: String, osaka: St
         #expect(top.first { $0.id == t.osaka }?.watchBelow == true)
         #expect(top.first { $0.id == t.tokyo }?.watchBelow == false)
         #expect(try await t.b.projects()[0].watchNews == true)
-        let p = try await t.b.projects()[0]
-        #expect(try await t.b.tree(p.id).tasks.first { $0.id == t.osaka }?.watchBelow == true)
+        #expect(try await t.b.runTree(t.run.id).tasks.first { $0.id == t.osaka }?.watchBelow == true)
         let seen = try await t.b.seenWatch(t.a)
         #expect(seen.watch?.items.map(\.isNew) == [false])
         #expect(try await t.b.level(t.osaka).children.first?.watch?.newCount == 0)
         #expect(try await t.b.projects()[0].watchNews == false)
         #expect(try await t.b.deleteWatch(t.a).watch == nil)
         #expect(try await t.b.level(t.osaka).children.first?.watch == nil)
+    }
+
+    // MARK: Runs
+
+    @Test func startCopiesTheTree() async throws {
+        let t = try await tree()
+        let p = try await t.b.projects()[0]
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let run = try await t.b.startRun(p.id, startsAt: at, name: nil)
+        #expect(run.projectId == p.id && run.startsAt == at && run.finishedAt == nil)
+        #expect(run.name == "日本 \(Self.monthDay(at, p.timeZone))")
+        #expect(run.done == 0 && run.total == 3)
+        let template = try await t.b.tree(p.id)
+        let copy = try await t.b.runTree(run.id)
+        #expect(template.runId == nil && copy.runId == run.id)
+        #expect(copy.tasks.map(\.name) == template.tasks.map(\.name))
+        #expect(Set(copy.tasks.map(\.id)).isDisjoint(with: template.tasks.map(\.id)))
+        #expect(copy.tasks[0].id == run.rootTaskId && copy.tasks[0].startsAt == at)
+        #expect(copy.tasks.dropFirst().allSatisfy { $0.startsAt == nil })
+        #expect(try await t.b.level(run.rootTaskId).runId == run.id)
+        #expect(try await t.b.level(t.root).runId == nil)
+        #expect(try await t.b.projects()[0].activeRuns == 1)
+        let named = try await t.b.startRun(p.id, startsAt: at, name: "第二次")
+        #expect(named.name == "第二次")
+        #expect(try await t.b.runs(p.id).active.map(\.id) == [run.id, named.id])
+    }
+
+    @Test func emptyProjectCannotStart() async throws {
+        let b = InMemoryBackend()
+        let p = try await b.createProject(name: "空")
+        await expectError(409, "empty_project") { _ = try await b.startRun(p.id, startsAt: Date(), name: nil) }
+        await expectError(404, "not_found") { _ = try await b.startRun("nope", startsAt: Date(), name: nil) }
+    }
+
+    @Test func runsAreIndependent() async throws {
+        let t = try await tree()
+        let p = try await t.b.projects()[0]
+        let a = try await t.b.startRun(p.id, startsAt: Date(), name: nil)
+        let b = try await t.b.startRun(p.id, startsAt: Date(), name: nil)
+        let templateBefore = try await t.b.tree(p.id)
+        let bBefore = try await t.b.runTree(b.id)
+        let osaka = try #require(await t.b.copyOf(t.osaka, in: a.id))
+        let tokyo = try #require(await t.b.copyOf(t.tokyo, in: a.id))
+        let castle = try #require(await t.b.copyOf(t.a, in: a.id))
+        let top = try await t.b.level(a.rootTaskId)
+        _ = try await t.b.reorder(a.rootTaskId, ids: [tokyo, osaka], version: top.version)
+        _ = try await t.b.skip(castle)
+        _ = try await t.b.updateTask(osaka, UpdateTaskBody(name: "大阪 2"))
+        _ = try await t.b.createTask(in: tokyo, CreateTaskBody(name: "浅草寺"))
+        #expect(try await t.b.tree(p.id) == templateBefore)
+        #expect(try await t.b.runTree(b.id) == bBefore)
+        // Template edits reach only later runs.
+        _ = try await t.b.updateTask(t.osaka, UpdateTaskBody(name: "大阪府"))
+        #expect(try await t.b.runTree(b.id).tasks.contains { $0.name == "大阪府" } == false)
+        let c = try await t.b.startRun(p.id, startsAt: Date(), name: nil)
+        #expect(try await t.b.runTree(c.id).tasks.contains { $0.name == "大阪府" })
+        await expectError(400, "cross_tree") { _ = try await t.b.moveTask(castle, to: t.tokyo, before: nil) }
+    }
+
+    @Test func templateRejectsRunOnlyWrites() async throws {
+        let t = try await tree()
+        let pre = await t.b.add(parent: t.tokyo, name: "浅草寺", prerequisites: [("买票", .before)])
+        let preId = try #require(try await t.b.level(t.tokyo).children.first { $0.id == pre }?.prerequisites.first?.id)
+        let code = "template_only_in_run"
+        await expectError(409, code) { _ = try await t.b.updateTask(t.a, UpdateTaskBody(startsAt: Date())) }
+        await expectError(409, code) { _ = try await t.b.createTask(in: t.osaka, CreateTaskBody(name: "x", startsAt: Date())) }
+        await expectError(409, code) { _ = try await t.b.complete(t.a) }
+        await expectError(409, code) { _ = try await t.b.reopen(t.a) }
+        await expectError(409, code) { _ = try await t.b.skip(t.a) }
+        await expectError(409, code) { _ = try await t.b.unskip(t.a) }
+        await expectError(409, code) { _ = try await t.b.setPrerequisite(preId, done: true) }
+        await expectError(409, code) { _ = try await t.b.putWatch(t.a, lead: ._1d, keywords: []) }
+        // A clear is a no-op on a template, as on the server.
+        _ = try await t.b.updateTask(t.a, UpdateTaskBody(), clearing: [.startsAt])
+    }
+
+    @Test func completeAndSkipDriveTheCurrentStep() async throws {
+        let t = try await runTree()
+        let tokyoLeaf = try await t.b.createTask(in: t.tokyo, CreateTaskBody(name: "浅草寺")).id
+        var d = try await t.b.run(t.run.id)
+        #expect(d.state.current?.task.id == t.a && d.state.next?.step.task.id == t.c)
+        #expect(d.state.current?.path.map(\.id) == [t.osaka])
+        d = try await t.b.complete(t.a)
+        #expect(d.state.current?.task.id == t.c && d.state.previousTaskId == t.a)
+        #expect(d.state.next?.stage?.from?.id == t.osaka && d.state.next?.stage?.to?.id == t.tokyo)
+        d = try await t.b.skip(t.c)
+        #expect(d.state.current?.task.id == tokyoLeaf && d.state.total == 2 && d.state.index == 1)
+        #expect(d.run.done == 2 && d.run.total == 3)
+        #expect(try await t.b.level(t.osaka).children.allSatisfy { $0.completed || $0.skipped })
+        #expect(try await t.b.level(t.run.rootTaskId).children.first { $0.id == t.osaka }?.completed == true)
+        await expectError(409, "not_a_leaf") { _ = try await t.b.complete(t.osaka) }
+        await expectError(409, "root_task") { _ = try await t.b.complete(t.run.rootTaskId) }
+        // Skipping a stage skips everything below it.
+        d = try await t.b.unskip(t.c)
+        d = try await t.b.skip(t.osaka)
+        #expect(try await t.b.level(t.osaka).children.allSatisfy(\.skipped))
+        #expect(d.state.current?.task.id == tokyoLeaf)
+    }
+
+    @Test func autoFinishAndReopen() async throws {
+        let t = try await runTree()
+        let tokyoLeaf = try await t.b.createTask(in: t.tokyo, CreateTaskBody(name: "浅草寺")).id
+        _ = try await t.b.complete(t.a)
+        _ = try await t.b.skip(t.c)
+        var d = try await t.b.complete(tokyoLeaf)
+        #expect(d.run.finishedAt != nil && d.state.finished && d.state.current == nil)
+        #expect(try await t.b.runs(t.run.projectId).finished.map(\.id) == [t.run.id])
+        #expect(try await t.b.projects()[0].activeRuns == 0)
+        d = try await t.b.reopen(tokyoLeaf)
+        #expect(d.run.finishedAt == nil && d.state.current?.task.id == tokyoLeaf)
+        _ = try await t.b.complete(tokyoLeaf)
+        d = try await t.b.unskip(t.c)
+        #expect(d.run.finishedAt == nil && d.state.current?.task.id == t.c)
+    }
+
+    @Test func finishedRunIsReadOnly() async throws {
+        let t = try await runTree()
+        _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: true)
+        let code = "run_finished"
+        await expectError(409, code) { _ = try await t.b.createTask(in: t.tokyo, CreateTaskBody(name: "x")) }
+        await expectError(409, code) { _ = try await t.b.updateTask(t.a, UpdateTaskBody(name: "x")) }
+        let top = try await t.b.level(t.root)
+        await expectError(409, code) { _ = try await t.b.reorder(t.root, ids: top.children.map(\.id).reversed(), version: top.version) }
+        await expectError(409, code) { _ = try await t.b.moveTask(t.a, to: t.tokyo, before: nil) }
+        await expectError(409, code) { _ = try await t.b.deleteTask(t.a) }
+        // Progress can still change; finishing by hand is not undone by completing.
+        var d = try await t.b.complete(t.a)
+        #expect(d.run.finishedAt != nil)
+        d = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: false)
+        #expect(d.run.finishedAt == nil)
+        _ = try await t.b.createTask(in: t.tokyo, CreateTaskBody(name: "x"))
+    }
+
+    @Test func deleteOnlyAddedSteps() async throws {
+        let t = try await runTree()
+        await expectError(409, "template_step") { _ = try await t.b.deleteTask(t.a) }
+        await expectError(409, "template_step") { _ = try await t.b.deleteTask(t.osaka) }
+        let added = try await t.b.createTask(in: t.tokyo, CreateTaskBody(name: "临时")).id
+        #expect(try await t.b.deleteTask(added).children.isEmpty)
+        // Dropping the last open step finishes the run.
+        let last = try await t.b.createTask(in: t.osaka, CreateTaskBody(name: "临时")).id
+        _ = try await t.b.skip(t.tokyo)
+        _ = try await t.b.complete(t.a)
+        _ = try await t.b.complete(t.c)
+        #expect(try await t.b.run(t.run.id).run.finishedAt == nil)
+        _ = try await t.b.deleteTask(last)
+        #expect(try await t.b.run(t.run.id).run.finishedAt != nil)
+    }
+
+    @Test func retimeShiftsFixedTimes() async throws {
+        let t = try await runTree()
+        let start = t.run.startsAt
+        _ = try await t.b.updateTask(t.c, UpdateTaskBody(startsAt: start.addingTimeInterval(3 * 3600)))
+        let d = try await t.b.updateRun(t.run.id, name: "改名", startsAt: start.addingTimeInterval(86_400), finished: nil)
+        #expect(d.run.name == "改名" && d.run.startsAt == start.addingTimeInterval(86_400))
+        let tasks = try await t.b.runTree(t.run.id).tasks
+        #expect(tasks.first { $0.id == t.c }?.startsAt == start.addingTimeInterval(86_400 + 3 * 3600))
+        #expect(tasks.first { $0.id == t.a }?.startsAt == nil)
+        await expectError(400, "validation") { _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: nil) }
+    }
+
+    @Test func deleteRunAndProject() async throws {
+        let t = try await runTree()
+        let p = try await t.b.projects()[0]
+        let template = try await t.b.tree(p.id)
+        try await t.b.deleteRun(t.run.id)
+        await expectError(404, "not_found") { _ = try await t.b.run(t.run.id) }
+        await expectError(404, "not_found") { _ = try await t.b.level(t.a) }
+        #expect(try await t.b.tree(p.id).tasks == template.tasks)
+        let again = try await t.b.startRun(p.id, startsAt: Date(), name: nil)
+        try await t.b.deleteProject(p.id)
+        await expectError(404, "not_found") { _ = try await t.b.run(again.id) }
+        await expectError(404, "not_found") { _ = try await t.b.level(again.rootTaskId) }
+    }
+
+    static func monthDay(_ d: Date, _ tz: String) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: tz)!
+        let c = cal.dateComponents([.month, .day], from: d)
+        return "\(c.month!)/\(c.day!)"
     }
 }

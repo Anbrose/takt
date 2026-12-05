@@ -1,8 +1,8 @@
 import SwiftUI
 import TaktAPI
 
-/// 编辑任务: slides up over a scrim when a row's name is tapped. 名称, 地点 (with 地点联想), 开始时间 (in the
-/// project's time zone) and 监测. 保存 writes the task first, then the watch (the server needs the start time).
+/// 编辑任务: slides up over a scrim when a row's name is tapped. 名称, 地点 (with 地点联想); in a run also 开始时间
+/// (in the project's time zone) and 监测. 保存 writes the task first, then the watch (the server needs the start time).
 struct TaskEditSheet: View {
     let plan: PlanModel
     let level: LevelModel
@@ -107,6 +107,8 @@ private struct TaskEditForm: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .task {
+            // A template task has no watch.
+            guard plan.isRun else { return }
             await watch.load()
             withAnimation(reduce ? Motion.fade : Motion.collapse) { watchOn = watch.isWatching }
         }
@@ -123,10 +125,12 @@ private struct TaskEditForm: View {
             PlaceField(
                 place: $place, picked: $picked, focus: $focus, field: .place, near: level.items,
                 onSubmit: { focus = nil })
-            startField
-            WatchSection(
-                watch: watch, on: $watchOn, draft: draft,
-                onMessages: { onMessages(watch) })
+            if plan.isRun {
+                startField
+                WatchSection(
+                    watch: watch, on: $watchOn, draft: draft,
+                    onMessages: { onMessages(watch) })
+            }
             WideButton(title: "保存", kind: .primary, height: 52, busy: saving, action: save)
                 .disabled(saving)
                 .padding(.top, 4)
@@ -217,6 +221,10 @@ private struct TaskEditForm: View {
             // The task first: the watch needs the start time on the server.
             guard await level.update(task.id, name: name, place: place, location: picked, startsAt: startsAt)
             else { return }
+            guard plan.isRun else {
+                onClose()
+                return
+            }
             watch.startsAt = startsAt
             guard await watch.commit(switchOn: watchOn) else {
                 level.notice = watch.notice

@@ -6,20 +6,22 @@ import TaktAPI
 
 private let log = Logger(subsystem: "dev.takt.app", category: "app")
 
-/// Navigation through the task tree (任意一级都是同一套界面) for one project.
+/// Navigation through the task tree (任意一级都是同一套界面) of one project's template, or of one of its runs.
 @MainActor
 @Observable
 public final class PlanModel {
     public enum Direction: Sendable { case forward, back }
 
     public let project: Project
+    /// The run being shown; nil = the project template.
+    public let run: Run?
     private let backend: any TaktBackend
     /// Times and costs for the whole project; refreshed after every change on any level.
     public let schedule: ScheduleModel
     /// Level models by task id, kept so selection survives going back and forth.
     private var models: [String: LevelModel] = [:]
 
-    /// Task ids from the project root to the current level.
+    /// Task ids from the tree's root to the current level.
     public private(set) var path: [String]
     public private(set) var direction: Direction = .forward
 
@@ -31,20 +33,26 @@ public final class PlanModel {
     public static let hitFlashTime: Duration = .milliseconds(1600)
 
     public init(
-        project: Project, backend: any TaktBackend, travel: TravelTimes? = nil,
+        project: Project, run: Run? = nil, backend: any TaktBackend, travel: TravelTimes? = nil,
         pause: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.project = project
+        self.run = run
         self.backend = backend
         self.pause = pause
         self.schedule = ScheduleModel(
-            project: project, backend: backend,
+            project: project, run: run, backend: backend,
             travel: travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
         )
-        self.path = [project.rootTaskId]
+        self.path = [run?.rootTaskId ?? project.rootTaskId]
     }
 
-    public var current: LevelModel { model(for: path.last ?? project.rootTaskId) }
+    /// The root of the tree shown: the run's, else the project template's.
+    public var rootTaskId: String { run?.rootTaskId ?? project.rootTaskId }
+    /// Showing a run: tasks carry start times, progress and watches (a template has none of these).
+    public var isRun: Bool { run != nil }
+
+    public var current: LevelModel { model(for: path.last ?? rootTaskId) }
     public var isRoot: Bool { path.count <= 1 }
     /// Small line above the title: "Project" at the root, otherwise the parent's name.
     public var overline: String {
@@ -76,13 +84,13 @@ public final class PlanModel {
     @discardableResult
     public func reveal(level taskId: String, flash: String?) -> Task<Void, Never> {
         direction = .forward
-        path = taskId == project.rootTaskId ? [taskId] : [project.rootTaskId, taskId]
+        path = taskId == rootTaskId ? [taskId] : [rootTaskId, taskId]
         let m = model(for: taskId)
         return Task { [weak self] in
             if m.level == nil { await m.load() }
             guard let self, self.path.last == taskId else { return }
             let ids = m.breadcrumb.map(\.id)
-            if ids.first == self.project.rootTaskId, ids.last == taskId { self.path = ids }
+            if ids.first == self.rootTaskId, ids.last == taskId { self.path = ids }
             if let flash { m.flash(flash, for: Self.hitFlashTime) }
         }
     }

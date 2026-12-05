@@ -1,7 +1,8 @@
 import Foundation
 import TaktAPI
+import TaktCore
 
-/// Offline backend with the same rules as the server (append on create, versioned reorder).
+/// Offline backend with the same rules as the server (append on create, versioned reorder, runs).
 /// Used by tests, SwiftUI previews and the app's demo mode (`-demo` launch argument).
 public actor InMemoryBackend: TaktBackend {
     struct Node {
@@ -9,10 +10,24 @@ public actor InMemoryBackend: TaktBackend {
         var parent: String?
         var children: [String] = []
         var version = 0
+        /// The template task a run task was copied from (nil = template task, or added in the run).
+        var source: String?
+    }
+
+    /// A run (执行) of a project: its own copy of the task tree under `rootTaskId`.
+    struct RunRow {
+        var id: String
+        var projectId: String
+        var name: String
+        var rootTaskId: String
+        var createdAt: Date
+        var finishedAt: Date?
     }
 
     private var projectList: [Project] = []
     private var nodes: [String: Node] = [:]
+    /// Oldest first.
+    private var runRows: [RunRow] = []
     private var nextId = 0
     private var noteRows: [String: NoteRow] = [:]
     /// Watched tasks by task id.
@@ -102,7 +117,7 @@ public actor InMemoryBackend: TaktBackend {
     public func createProject(name: String) async throws -> Project {
         try check("createProject")
         let root = add(parent: nil, name: name)
-        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date(), watchNews: false)
+        let p = Project(id: newId(), name: name, rootTaskId: root, currency: "CNY", timeZone: "Asia/Shanghai", createdAt: Date(), watchNews: false, activeRuns: 0)
         projectList.insert(p, at: 0)
         return p
     }
@@ -120,12 +135,10 @@ public actor InMemoryBackend: TaktBackend {
     public func deleteProject(_ id: String) async throws {
         try check("deleteProject \(id)")
         guard let i = projectList.firstIndex(where: { $0.id == id }) else { throw notFound }
-        var stack = [projectList[i].rootTaskId]
-        while let t = stack.popLast() {
-            stack += nodes[t]?.children ?? []
-            nodes[t] = nil
-            watches[t] = nil
-        }
+        // Its runs go with it.
+        for r in runRows where r.projectId == id { drop(r.rootTaskId) }
+        runRows.removeAll { $0.projectId == id }
+        drop(projectList[i].rootTaskId)
         projectList.remove(at: i)
     }
 
@@ -137,6 +150,10 @@ public actor InMemoryBackend: TaktBackend {
     public func createTask(in parentId: String, _ body: CreateTaskBody) async throws -> TaskSummary {
         try check("createTask \(parentId)")
         guard nodes[parentId] != nil else { throw notFound }
+        try assertWritable(parentId, .edit)
+        if body.startsAt != nil { try assertWritable(parentId, .state) }
+        // Completion is derived once it has a child.
+        nodes[parentId]!.summary.completed = false
         let id = add(
             parent: parentId, name: body.name, short: body.short, place: body.place ?? "",
             address: body.address ?? "", lat: body.lat, lng: body.lng,
@@ -149,6 +166,7 @@ public actor InMemoryBackend: TaktBackend {
     public func reorder(_ parentId: String, ids: [String], version: Int) async throws -> Level {
         try check("reorder \(parentId) \(ids.joined(separator: ","))")
         guard let node = nodes[parentId] else { throw notFound }
+        try assertWritable(parentId, .edit)
         guard node.version == version else {
             throw BackendError.api(status: 409, code: "version_conflict", message: "changed")
         }
@@ -163,17 +181,23 @@ public actor InMemoryBackend: TaktBackend {
     public func deleteTask(_ id: String) async throws -> Level {
         try check("deleteTask \(id)")
         guard let node = nodes[id] else { throw notFound }
+        try assertWritable(id, .edit)
+        // A run keeps every step it was started with (they can only be skipped).
+        func copied(_ id: String) -> Bool {
+            nodes[id]?.source != nil || (nodes[id]?.children ?? []).contains(where: copied)
+        }
+        let run = runIndex(of: id)
+        if run != nil, node.parent != nil, copied(id) {
+            throw BackendError.api(status: 409, code: "template_step", message: "Copied steps can be skipped, not deleted")
+        }
         guard let parent = node.parent else {
             throw BackendError.api(status: 400, code: "cannot_delete_root", message: "root")
-        }
-        func drop(_ id: String) {
-            for c in nodes[id]?.children ?? [] { drop(c) }
-            nodes[id] = nil
-            watches[id] = nil
         }
         drop(id)
         nodes[parent]!.children.removeAll { $0 == id }
         nodes[parent]!.version += 1
+        // Dropping the last open step finishes the run.
+        if let run { syncFinished(run, undone: false) }
         return try levelOf(parent)
     }
 
@@ -181,6 +205,8 @@ public actor InMemoryBackend: TaktBackend {
         try check("setPrerequisite \(id)")
         for (key, n) in nodes {
             if let i = n.summary.prerequisites.firstIndex(where: { $0.id == id }) {
+                try assertWritable(key, .edit)
+                try assertWritable(key, .state)
                 nodes[key]!.summary.prerequisites[i].done = done
                 return nodes[key]!.summary.prerequisites[i]
             }
@@ -192,8 +218,9 @@ public actor InMemoryBackend: TaktBackend {
         try check("moveTask \(id) \(parent) \(before ?? "-")")
         guard let node = nodes[id], nodes[parent] != nil else { throw notFound }
         if let before, nodes[before] == nil { throw notFound }
+        try assertWritable(id, .edit)
         guard rootOf(id) == rootOf(parent) else {
-            throw BackendError.api(status: 400, code: "cross_project", message: "other project")
+            throw BackendError.api(status: 400, code: "cross_tree", message: "Tasks can only move within their own tree")
         }
         guard let from = node.parent else {
             throw BackendError.api(status: 400, code: "root_task", message: "root")
@@ -400,6 +427,7 @@ public actor InMemoryBackend: TaktBackend {
         let id = Self.key(id)
         var r = try row(id)
         guard nodes[parent] != nil else { throw notFound }
+        try assertWritable(parent, .edit)
         if let before, nodes[parent]!.children.contains(before) == false {
             throw BackendError.api(status: 400, code: "bad_before", message: "not a child of the parent")
         }
@@ -496,22 +524,27 @@ public actor InMemoryBackend: TaktBackend {
     public func tree(_ projectId: String) async throws -> ProjectTree {
         try check("tree \(projectId)")
         guard let project = projectList.first(where: { $0.id == projectId }) else { throw notFound }
+        let tree = treeOut(project: project, root: project.rootTaskId, runId: nil)
+        await delayIfAsked("tree \(projectId)")
+        return tree
+    }
+
+    /// Every task under `root` (root included), parent-first.
+    private func treeOut(project: Project, root: String, runId: String?) -> ProjectTree {
         var tasks: [TreeTask] = []
         // Pre-order: every parent comes before its children, siblings by position.
         func walk(_ id: String, position: Int) {
             guard let n = nodes[id], let s = decorated(id) else { return }
             tasks.append(TreeTask(
                 id: s.id, name: s.name, short: s.short, place: s.place, address: s.address, lat: s.lat, lng: s.lng,
-                completed: s.completed, prerequisites: s.prerequisites, childCount: n.children.count,
+                completed: s.completed, skipped: s.skipped, prerequisites: s.prerequisites, childCount: n.children.count,
                 durationMinutes: s.durationMinutes, cost: s.cost, startsAt: s.startsAt, watch: s.watch, watchBelow: s.watchBelow,
                 parentId: n.parent, position: position
             ))
             for (i, c) in n.children.enumerated() { walk(c, position: i) }
         }
-        walk(project.rootTaskId, position: 0)
-        let tree = ProjectTree(project: withNews(project), tasks: tasks)
-        await delayIfAsked("tree \(projectId)")
-        return tree
+        walk(root, position: 0)
+        return ProjectTree(project: withNews(project), runId: runId, tasks: tasks)
     }
 
     public func updateTask(
@@ -519,6 +552,9 @@ public actor InMemoryBackend: TaktBackend {
     ) async throws -> TaskSummary {
         try check("updateTask \(id)")
         guard let node = nodes[id] else { throw notFound }
+        try assertWritable(id, .edit)
+        // A clear (null) is a no-op on a template, as on the server.
+        if body.startsAt != nil, !clearing.contains(.startsAt) { try assertWritable(id, .state) }
         guard node.parent != nil else {
             throw BackendError.api(status: 409, code: "root_task", message: "root")
         }
@@ -585,6 +621,8 @@ public actor InMemoryBackend: TaktBackend {
             throw BackendError.api(status: 400, code: "validation", message: "bad keywords")
         }
         guard let node = nodes[taskId] else { throw notFound }
+        try assertWritable(taskId, .edit)
+        try assertWritable(taskId, .state)
         guard node.parent != nil else {
             throw BackendError.api(status: 409, code: "root_task", message: "The project root cannot be watched")
         }
@@ -641,7 +679,10 @@ public actor InMemoryBackend: TaktBackend {
         let presets = presetKeywords(taskId)
         guard let w = watches[taskId] else { return WatchView(watch: nil, presetKeywords: presets) }
         let now = Date()
-        let next = Self.nextCheckAt(now, startsAt: node.summary.startsAt, lead: w.lead, completed: node.summary.completed)
+        // Skipped counts as done; a finished run is no longer checked.
+        let done = isCompleted(taskId) || isSkipped(taskId)
+        let finished = runIndex(of: taskId).map { runRows[$0].finishedAt != nil } ?? false
+        let next = finished ? nil : Self.nextCheckAt(now, startsAt: node.summary.startsAt, lead: w.lead, completed: done)
         // Active, as on the server: the lead window is open and a check is scheduled.
         let open = node.summary.startsAt.map { now >= $0.addingTimeInterval(-Self.leadTime(w.lead)) } ?? false
         return WatchView(
@@ -697,15 +738,295 @@ public actor InMemoryBackend: TaktBackend {
         guard let n = nodes[id] else { return nil }
         var s = n.summary
         s.childCount = n.children.count
+        s.completed = isCompleted(id)
+        s.skipped = isSkipped(id)
         s.watch = watches[id] == nil ? nil : WatchBadge(newCount: newCount(id), paused: false)
         s.watchBelow = newsBelow(id)
         return s
     }
 
+    /// A project as the API returns it: news and the count of its active runs (only their tasks are watched).
     private func withNews(_ p: Project) -> Project {
         var p = p
-        p.watchNews = newCount(p.rootTaskId) > 0 || newsBelow(p.rootTaskId)
+        let active = runRows.filter { $0.projectId == p.id && $0.finishedAt == nil }
+        p.watchNews = active.contains { hasNews($0.rootTaskId) }
+        p.activeRuns = active.count
         return p
+    }
+
+    private func hasNews(_ taskId: String) -> Bool { newCount(taskId) > 0 || newsBelow(taskId) }
+
+    /// Skipped itself or below a skipped stage.
+    private func isSkipped(_ id: String) -> Bool {
+        var cur: String? = id
+        while let c = cur, let n = nodes[c] {
+            if n.summary.skipped { return true }
+            cur = n.parent
+        }
+        return false
+    }
+
+    /// Leaf: its own flag. Parent: every child done or skipped.
+    private func isCompleted(_ id: String) -> Bool {
+        guard let n = nodes[id] else { return false }
+        if n.children.isEmpty { return n.summary.completed }
+        return n.children.allSatisfy { isCompleted($0) || isSkipped($0) }
+    }
+
+    // MARK: Runs
+
+    public func runs(_ projectId: String) async throws -> RunList {
+        try check("runs \(projectId)")
+        guard projectList.contains(where: { $0.id == projectId }) else { throw notFound }
+        let all = runRows.filter { $0.projectId == projectId }.map(runOut)
+        return RunList(
+            active: all.filter { $0.finishedAt == nil }.sorted { $0.startsAt < $1.startsAt },
+            finished: all.filter { $0.finishedAt != nil }.sorted { $0.finishedAt! > $1.finishedAt! })
+    }
+
+    public func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run {
+        try check("startRun \(projectId)")
+        guard let p = projectList.first(where: { $0.id == projectId }) else { throw notFound }
+        // A root with any child has a leaf.
+        guard nodes[p.rootTaskId]?.children.isEmpty == false else {
+            throw BackendError.api(status: 409, code: "empty_project", message: "Add a step before starting the project")
+        }
+        func copy(_ id: String, parent: String?) -> String {
+            let n = nodes[id]!
+            let new = newId()
+            var s = n.summary
+            s.id = new
+            s.completed = false
+            s.skipped = false
+            s.startsAt = parent == nil ? startsAt : nil
+            s.prerequisites = s.prerequisites.map { Prerequisite(id: newId(), action: $0.action, urgency: $0.urgency, done: false) }
+            nodes[new] = Node(summary: s, parent: parent, source: id)
+            nodes[new]!.children = n.children.map { copy($0, parent: new) }
+            return new
+        }
+        let run = RunRow(
+            id: newId(), projectId: p.id, name: name ?? "\(p.name) \(Self.monthDay(startsAt, p.timeZone))",
+            rootTaskId: copy(p.rootTaskId, parent: nil), createdAt: Date())
+        runRows.append(run)
+        return runOut(run)
+    }
+
+    public func run(_ runId: String) async throws -> RunDetail {
+        try check("run \(runId)")
+        return detail(try runIndex(runId))
+    }
+
+    public func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail {
+        try check("updateRun \(runId)")
+        // Body validation first, as on the server.
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != nil || startsAt != nil || finished != nil, name.map({ (1...80).contains($0.count) }) ?? true else {
+            throw BackendError.api(status: 400, code: "validation", message: "Give at least one field")
+        }
+        let i = try runIndex(runId)
+        if let name { runRows[i].name = name }
+        if let finished { runRows[i].finishedAt = finished ? runRows[i].finishedAt ?? Date() : nil }
+        if let startsAt {
+            let root = runRows[i].rootTaskId
+            let delta = startsAt.timeIntervalSince(nodes[root]?.summary.startsAt ?? runRows[i].createdAt)
+            // Every fixed time moves with the start (the root's included), keeping their spacing.
+            for id in subtree(root) where nodes[id]?.summary.startsAt != nil {
+                nodes[id]!.summary.startsAt = nodes[id]!.summary.startsAt!.addingTimeInterval(delta)
+            }
+        }
+        return detail(i)
+    }
+
+    public func deleteRun(_ runId: String) async throws {
+        try check("deleteRun \(runId)")
+        let i = try runIndex(runId)
+        drop(runRows[i].rootTaskId)
+        runRows.remove(at: i)
+    }
+
+    public func runTree(_ runId: String) async throws -> ProjectTree {
+        try check("runTree \(runId)")
+        let r = runRows[try runIndex(runId)]
+        guard let project = projectList.first(where: { $0.id == r.projectId }) else { throw notFound }
+        let tree = treeOut(project: project, root: r.rootTaskId, runId: r.id)
+        await delayIfAsked("runTree \(runId)")
+        return tree
+    }
+
+    public func complete(_ taskId: String) async throws -> RunDetail {
+        try check("complete \(taskId)")
+        return try setState(taskId, completed: true)
+    }
+
+    public func reopen(_ taskId: String) async throws -> RunDetail {
+        try check("reopen \(taskId)")
+        return try setState(taskId, completed: false)
+    }
+
+    public func skip(_ taskId: String) async throws -> RunDetail {
+        try check("skip \(taskId)")
+        return try setState(taskId, skipped: true)
+    }
+
+    public func unskip(_ taskId: String) async throws -> RunDetail {
+        try check("unskip \(taskId)")
+        return try setState(taskId, skipped: false)
+    }
+
+    /// Test / demo hook: the copy of template task `templateId` in run `runId`.
+    public func copyOf(_ templateId: String, in runId: String) -> String? {
+        guard let r = runRows.first(where: { $0.id == runId }) else { return nil }
+        return subtree(r.rootTaskId).first { nodes[$0]?.source == templateId }
+    }
+
+    /// Completion or skip of a run task; un-doing either reopens a finished run.
+    private func setState(_ taskId: String, completed: Bool? = nil, skipped: Bool? = nil) throws -> RunDetail {
+        guard let node = nodes[taskId] else { throw notFound }
+        try assertWritable(taskId, .state)
+        guard node.parent != nil else {
+            throw BackendError.api(status: 409, code: "root_task", message: "The run root is not a step")
+        }
+        if let completed {
+            guard node.children.isEmpty else {
+                throw BackendError.api(status: 409, code: "not_a_leaf", message: "Only leaf tasks are run steps")
+            }
+            nodes[taskId]!.summary.completed = completed
+        }
+        if let skipped { nodes[taskId]!.summary.skipped = skipped }
+        let i = runIndex(of: taskId)!
+        syncFinished(i, undone: completed == false || skipped == false)
+        return detail(i)
+    }
+
+    private enum Write { case edit, state }
+
+    /// `state` = a run-only write (completion, skip, start time, prerequisite tick, watch): 409
+    /// template_only_in_run on a template. `edit` = any change to a run's content: 409 run_finished on a
+    /// finished run.
+    private func assertWritable(_ taskId: String, _ op: Write) throws {
+        guard let i = runIndex(of: taskId) else {
+            if op == .state {
+                throw BackendError.api(
+                    status: 409, code: "template_only_in_run", message: "Only tasks of a run carry times, progress and watches")
+            }
+            return
+        }
+        if op == .edit, runRows[i].finishedAt != nil {
+            throw BackendError.api(status: 409, code: "run_finished", message: "This run is finished; reopen it to change it")
+        }
+    }
+
+    /// A run whose every leaf is completed or skipped is finished. Undoing a step reopens it; completing one never
+    /// reopens a run finished by hand.
+    private func syncFinished(_ i: Int, undone: Bool) {
+        if state(runRows[i]).finished {
+            runRows[i].finishedAt = runRows[i].finishedAt ?? Date()
+        } else if undone {
+            runRows[i].finishedAt = nil
+        }
+    }
+
+    /// The run a task belongs to (nil = a template task).
+    private func runIndex(of taskId: String) -> Int? {
+        let root = rootOf(taskId)
+        return runRows.firstIndex { $0.rootTaskId == root }
+    }
+
+    private func runIndex(_ runId: String) throws -> Int {
+        guard let i = runRows.firstIndex(where: { $0.id == runId }) else { throw notFound }
+        return i
+    }
+
+    private func detail(_ i: Int) -> RunDetail { RunDetail(run: runOut(runRows[i]), state: state(runRows[i])) }
+
+    /// Leaves under `root` in run order, with the stages above each (root excluded).
+    private func leaves(_ root: String) -> [(id: String, path: [String])] {
+        var out: [(String, [String])] = []
+        func walk(_ id: String, _ path: [String]) {
+            for c in nodes[id]?.children ?? [] {
+                if nodes[c]?.children.isEmpty ?? true { out.append((c, path)) } else { walk(c, path + [c]) }
+            }
+        }
+        walk(root, [])
+        return out
+    }
+
+    private func runOut(_ r: RunRow) -> Run {
+        let all = leaves(r.rootTaskId)
+        return Run(
+            id: r.id, projectId: r.projectId, name: r.name, rootTaskId: r.rootTaskId,
+            startsAt: nodes[r.rootTaskId]?.summary.startsAt ?? r.createdAt, finishedAt: r.finishedAt,
+            createdAt: r.createdAt, done: all.count { isCompleted($0.id) || isSkipped($0.id) }, total: all.count,
+            watchNews: hasNews(r.rootTaskId))
+    }
+
+    /// 进行中, as packages/core `runView`: the current step is the first leaf neither completed nor skipped.
+    private func state(_ r: RunRow) -> RunState {
+        let steps = leaves(r.rootTaskId).filter { !isSkipped($0.id) }
+        let index = steps.firstIndex { !isCompleted($0.id) } ?? steps.count
+        let crumb = { (id: String) in Crumb(id: id, name: self.nodes[id]?.summary.name ?? "") }
+        func step(_ s: (id: String, path: [String])) -> RunStep {
+            let t = nodes[s.id]!.summary
+            return RunStep(
+                task: RunTask(
+                    id: t.id, name: t.name, place: t.place, address: t.address, lat: t.lat, lng: t.lng,
+                    prerequisites: t.prerequisites),
+                path: s.path.map(crumb))
+        }
+        func own(_ id: String) -> [TaskPrerequisite] {
+            let t = nodes[id]!.summary
+            return t.prerequisites.map { TaskPrerequisite(taskId: t.id, taskName: t.name, prerequisite: $0) }
+        }
+        var next: NextStep?
+        if index + 1 < steps.count {
+            let cur = steps[index], nxt = steps[index + 1]
+            var k = 0
+            while k < cur.path.count, k < nxt.path.count, cur.path[k] == nxt.path[k] { k += 1 }
+            let same = k == cur.path.count && k == nxt.path.count
+            let a = nodes[cur.id]!.summary, b = nodes[nxt.id]!.summary
+            var km: Double?
+            if let la = a.lat, let ga = a.lng, let lb = b.lat, let gb = b.lng {
+                km = Geo.haversineKm(GeoPoint(lat: la, lng: ga), GeoPoint(lat: lb, lng: gb))
+            }
+            next = NextStep(
+                step: step(nxt), km: km,
+                stage: same ? nil : .init(
+                    from: cur.path.indices.contains(k) ? crumb(cur.path[k]) : nil,
+                    to: nxt.path.indices.contains(k) ? crumb(nxt.path[k]) : nil),
+                prerequisites: nxt.path[k...].flatMap(own) + own(nxt.id))
+        }
+        return RunState(
+            projectId: r.projectId, runId: r.id, total: steps.count, index: index, finished: index == steps.count,
+            current: index < steps.count ? step(steps[index]) : nil, next: next,
+            later: Array(steps.dropFirst(index + 2).prefix(3)).map(step),
+            previousTaskId: index > 0 ? steps[index - 1].id : nil)
+    }
+
+    /// `M/D` of `at` in `timeZone`, no leading zeros (the server's default run name).
+    static func monthDay(_ at: Date, _ timeZone: String) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: timeZone) ?? .current
+        let c = cal.dateComponents([.month, .day], from: at)
+        return "\(c.month ?? 0)/\(c.day ?? 0)"
+    }
+
+    /// `root` and every task below it.
+    private func subtree(_ root: String) -> [String] {
+        var out: [String] = []
+        var stack = [root]
+        while let t = stack.popLast() {
+            out.append(t)
+            stack += nodes[t]?.children ?? []
+        }
+        return out
+    }
+
+    /// Removes `root`, everything below it and their watches (the parent's child list is the caller's).
+    private func drop(_ root: String) {
+        for t in subtree(root) {
+            nodes[t] = nil
+            watches[t] = nil
+        }
     }
 
     // MARK: Building
@@ -722,7 +1043,7 @@ public actor InMemoryBackend: TaktBackend {
         nodes[id] = Node(
             summary: TaskSummary(
                 id: id, name: name, short: short ?? name, place: place, address: address, lat: lat, lng: lng,
-                completed: false, prerequisites: pres, childCount: 0,
+                completed: false, skipped: false, prerequisites: pres, childCount: 0,
                 durationMinutes: durationMinutes, cost: cost, startsAt: startsAt, watch: nil, watchBelow: false
             ),
             parent: parent
@@ -746,9 +1067,11 @@ public actor InMemoryBackend: TaktBackend {
             crumbs.insert(Crumb(id: c, name: n.summary.name), at: 0)
             cur = n.parent
         }
-        let project = projectList.first { p in crumbs.first?.id == p.rootTaskId }
+        let run = runRows.first { $0.rootTaskId == crumbs.first?.id }
+        let project = run?.projectId ?? projectList.first { p in crumbs.first?.id == p.rootTaskId }?.id
         return Level(
-            projectId: project?.id ?? "",
+            projectId: project ?? "",
+            runId: run?.id,
             task: Crumb(id: taskId, name: node.summary.name),
             breadcrumb: crumbs,
             version: node.version,
@@ -840,14 +1163,19 @@ extension InMemoryBackend {
         return b
     }
 
-    /// Demo (`-demoWatchItem`): 大阪 › 道顿堀 starts 12月20日 19:00 and is watched; the tick found a forecast and
-    /// one unseen item.
+    /// Demo (`-demoWatchItem`): a run of 日本旅行 on 12月20日 whose 大阪 › 道顿堀 starts 19:00 and is watched; the
+    /// tick found a forecast and one unseen item.
     public func seedDemoWatch() async {
-        guard let id = nodes.first(where: { $0.value.summary.name == "道顿堀" })?.key else { return }
+        // Watches live on run steps: a run of the project starting that morning, with 道顿堀 fixed at 19:00.
+        guard let p = projectList.first,
+              let template = subtree(p.rootTaskId).first(where: { nodes[$0]?.summary.name == "道顿堀" })
+        else { return }
         let tz = TimeZone(identifier: "Asia/Shanghai")!
-        let startsAt = DateComponents(
-            calendar: Calendar(identifier: .gregorian), timeZone: tz, year: 2026, month: 12, day: 20, hour: 19
-        ).date!
+        let day = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: tz, year: 2026, month: 12, day: 20)
+        let startsAt = day.date!.addingTimeInterval(19 * 3600)
+        guard let run = try? await startRun(p.id, startsAt: day.date!.addingTimeInterval(9 * 3600), name: nil),
+              let id = copyOf(template, in: run.id)
+        else { return }
         nodes[id]!.summary.startsAt = startsAt
         _ = try? await putWatch(id, lead: ._1m, keywords: ["道顿堀", "天气"])
         setWatchWeather(taskId: id, WatchWeather(

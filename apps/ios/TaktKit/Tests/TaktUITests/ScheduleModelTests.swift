@@ -34,21 +34,24 @@ private let nineShanghai = Date(timeIntervalSince1970: 1_796_086_800)
 private struct Fixture {
     let backend: InMemoryBackend
     let project: Project
+    /// Times live on runs: every id below is the run's copy.
+    let run: Run
     let osaka: String
     /// 大阪城, 环球影城, 道顿堀, … (saved order)
     let spots: [String]
 }
 
-/// 日本旅行 sample with 大阪 anchored at 09:00 and 60-minute 大阪城 / 环球影城.
+/// A run of the 日本旅行 sample with 大阪 anchored at 09:00 and 60-minute 大阪城 / 环球影城.
 private func fixture() async throws -> Fixture {
     let b = await InMemoryBackend.sample()
     let project = try await b.projects()[0]
-    let osaka = try await b.level(project.rootTaskId).children[0].id
+    let run = try await b.startRun(project.id, startsAt: nineShanghai.addingTimeInterval(-3600), name: nil)
+    let osaka = try await b.level(run.rootTaskId).children[0].id
     let spots = try await b.level(osaka).children.map(\.id)
     _ = try await b.updateTask(osaka, UpdateTaskBody(startsAt: nineShanghai))
     _ = try await b.updateTask(spots[0], UpdateTaskBody(durationMinutes: 60))
     _ = try await b.updateTask(spots[1], UpdateTaskBody(durationMinutes: 60))
-    return Fixture(backend: b, project: project, osaka: osaka, spots: spots)
+    return Fixture(backend: b, project: project, run: run, osaka: osaka, spots: spots)
 }
 
 @MainActor
@@ -60,7 +63,7 @@ private func straightLine() -> TravelTimes {
 @Suite struct ScheduleModelTests {
     @Test func slotsFollowPreviewOrder() async throws {
         let f = try await fixture()
-        let m = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await m.load()
         let (a, b) = (f.spots[0], f.spots[1])
 
@@ -82,7 +85,7 @@ private func straightLine() -> TravelTimes {
         let f = try await fixture()
         let gate = Gate()
         let travel = TravelTimes(provider: GatedProvider(gate: gate, minutes: 60), cacheURL: nil)
-        let m = ScheduleModel(project: f.project, backend: f.backend, travel: travel)
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: travel)
         await m.load()
         let b = f.spots[1]
 
@@ -106,14 +109,14 @@ private func straightLine() -> TravelTimes {
         let f = try await fixture()
         let a = f.spots[0]
 
-        let shanghai = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let shanghai = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await shanghai.load()
         #expect(shanghai.timeZone.identifier == "Asia/Shanghai")
         let start = try #require(shanghai.slots(level: f.osaka, order: f.spots)[a]?.start)
         #expect(shanghai.timeText(start) == "09:00")
 
         _ = try await f.backend.updateProject(f.project.id, UpdateProjectBody(timeZone: "Asia/Tokyo"))
-        let tokyo = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let tokyo = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await tokyo.load() // the tree carries the updated project
         #expect(tokyo.timeZone.identifier == "Asia/Tokyo")
         #expect(tokyo.timeText(start) == "10:00")
@@ -137,7 +140,7 @@ private func straightLine() -> TravelTimes {
         _ = try await f.backend.updateTask(f.spots[2], UpdateTaskBody(cost: MoneyBody(amount: "20.5", currency: "CNY")))
 
         await f.backend.failNextCall(with: BackendError.api(status: 503, code: "fx_unavailable", message: "x"), on: "rates")
-        let m = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await m.load()
         #expect(m.rates == nil)
         let cost = m.totals(level: f.osaka).cost
@@ -151,7 +154,7 @@ private func straightLine() -> TravelTimes {
 
     @Test func refreshPicksUpEditsAndClears() async throws {
         let f = try await fixture()
-        let m = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await m.load()
         #expect(m.slots(level: f.osaka, order: f.spots)[f.spots[0]]?.durationMinutes == 60)
 
@@ -211,10 +214,10 @@ private actor AlwaysThrottled: TravelProvider {
 @Suite struct ScheduleRefreshOrderTests {
     @Test func newerTreeWinsOverASlowOlderResponse() async throws {
         let f = try await fixture()
-        let m = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
         await m.load()
 
-        await f.backend.delayNextCall(on: "tree", by: .milliseconds(200))
+        await f.backend.delayNextCall(on: "runTree", by: .milliseconds(200))
         let slow = Task { await m.refresh() } // snapshots the 60-minute tree, answers late
         try await Task.sleep(for: .milliseconds(20))
         _ = try await f.backend.updateTask(f.spots[0], UpdateTaskBody(durationMinutes: 15))
@@ -241,14 +244,14 @@ private actor AlwaysThrottled: TravelProvider {
             _ = try await f.backend.updateTask(f.osaka, UpdateTaskBody(durationMinutes: 10)) // derived_duration
         }
         await #expect(throws: BackendError.self) {
-            _ = try await f.backend.updateTask(f.project.rootTaskId, UpdateTaskBody(name: "x")) // root_task
+            _ = try await f.backend.updateTask(f.run.rootTaskId, UpdateTaskBody(name: "x")) // root_task
         }
     }
 
     @Test func treeIsParentFirstAndIncludesTheRoot() async throws {
         let f = try await fixture()
-        let tree = try await f.backend.tree(f.project.id)
-        #expect(tree.tasks.first?.id == f.project.rootTaskId && tree.tasks.first?.parentId == nil)
+        let tree = try await f.backend.runTree(f.run.id)
+        #expect(tree.tasks.first?.id == f.run.rootTaskId && tree.tasks.first?.parentId == nil)
         let index = Dictionary(uniqueKeysWithValues: tree.tasks.enumerated().map { ($1.id, $0) })
         for t in tree.tasks { if let p = t.parentId { #expect(index[p]! < index[t.id]!) } }
         let osakaKids = tree.tasks.filter { $0.parentId == f.osaka }

@@ -6,12 +6,14 @@ import TaktCore
 
 private let log = Logger(subsystem: "dev.takt.app", category: "schedule")
 
-/// Times and costs for one project: the whole tree laid out by `Schedule.make`, with transit legs
+/// Times and costs for one project's template or one of its runs: the whole tree laid out by `Schedule.make`, with transit legs
 /// from the shared `TravelTimes`. Any level reads its slots, with a drag preview order swapped in.
 @MainActor
 @Observable
 public final class ScheduleModel {
     public private(set) var project: Project
+    /// The run whose tree is laid out; nil = the project template.
+    public let run: Run?
     private let backend: any TaktBackend
     private let travel: TravelTimes
 
@@ -24,8 +26,9 @@ public final class ScheduleModel {
     /// Bumped by each tree load; a response is dropped if a newer load started after it.
     @ObservationIgnored private var generation = 0
 
-    public init(project: Project, backend: any TaktBackend, travel: TravelTimes) {
+    public init(project: Project, run: Run? = nil, backend: any TaktBackend, travel: TravelTimes) {
         self.project = project
+        self.run = run
         self.backend = backend
         self.travel = travel
     }
@@ -60,7 +63,7 @@ public final class ScheduleModel {
         generation += 1
         let mine = generation
         do {
-            let t = try await backend.tree(project.id)
+            let t = if let run { try await backend.runTree(run.id) } else { try await backend.tree(project.id) }
             guard mine == generation else { return } // a newer load is (or was) on its way
             tree = t
             project = t.project
@@ -127,6 +130,6 @@ public final class ScheduleModel {
                 children: ids.compactMap(build)
             )
         }
-        return build(project.rootTaskId)
+        return build(run?.rootTaskId ?? project.rootTaskId)
     }
 }

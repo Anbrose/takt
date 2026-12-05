@@ -3,11 +3,13 @@ import Testing
 import TaktAPI
 @testable import TaktUI
 
+/// 大阪 of the sample's template, or of a run of it (`inRun`: tasks there carry start times).
 @MainActor
-private func osakaModel() async throws -> (LevelModel, InMemoryBackend) {
+private func osakaModel(inRun: Bool = false) async throws -> (LevelModel, InMemoryBackend) {
     let backend = await InMemoryBackend.sample()
     let project = try await backend.projects()[0]
-    let root = try await backend.level(project.rootTaskId)
+    let top = inRun ? try await backend.startRun(project.id, startsAt: Date(), name: nil).rootTaskId : project.rootTaskId
+    let root = try await backend.level(top)
     let m = LevelModel(taskId: root.children[0].id, backend: backend)
     await m.load()
     // Equal row heights keep the drop maths easy to read: centre spacing = 60 + 10.
@@ -473,7 +475,7 @@ private func names(_ m: LevelModel) -> [String] { m.items.map(\.name) }
     // MARK: 编辑任务
 
     @Test func updateSendsOnlyEditedFieldsAndReplacesTheRow() async throws {
-        let (m, backend) = try await osakaModel()
+        let (m, backend) = try await osakaModel(inRun: true)
         let task = m.items.first { $0.name == "海游馆" }!
         let starts = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(await m.update(task.id, name: "海游馆", place: task.place, location: nil, startsAt: starts))

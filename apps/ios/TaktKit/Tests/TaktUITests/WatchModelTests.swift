@@ -3,17 +3,20 @@ import Testing
 import TaktAPI
 @testable import TaktUI
 
-/// 大阪 (place 大阪府) with 大阪城 (大阪城公园), 道顿堀 (大阪城公园 again) and 海游馆 (no place).
-/// `startsAt` nil = no start time on 大阪.
+/// 大阪 (place 大阪府) with 大阪城 (大阪城公园), 道顿堀 (大阪城公园 again) and 海游馆 (no place), started as a run
+/// (watches live on run tasks); `osaka` is the run's copy. `startsAt` nil = no start time on 大阪.
 private func fixture(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) async throws
     -> (b: InMemoryBackend, osaka: String) {
     let b = InMemoryBackend()
     let p = try await b.createProject(name: "日本")
-    let osaka = await b.add(parent: p.rootTaskId, name: "大阪", place: "大阪府", startsAt: startsAt)
+    let osaka = await b.add(parent: p.rootTaskId, name: "大阪", place: "大阪府")
     await b.add(parent: osaka, name: "大阪城", place: "大阪城公园")
     await b.add(parent: osaka, name: "道顿堀", place: " 大阪城公园 ")
     await b.add(parent: osaka, name: "海游馆")
-    return (b, osaka)
+    let run = try await b.startRun(p.id, startsAt: Date(), name: nil)
+    let copy = try #require(await b.copyOf(osaka, in: run.id))
+    if let startsAt { _ = try await b.updateTask(copy, UpdateTaskBody(startsAt: startsAt)) }
+    return (b, copy)
 }
 
 @MainActor
@@ -116,7 +119,8 @@ private func loaded(startsAt: Date? = Date().addingTimeInterval(3 * 86_400)) asy
         await m.markSeen()
         #expect(m.newCount == 0)
         #expect(m.view?.watch?.items.allSatisfy { !$0.isNew } == true)
-        let parent = try await b.level(try await b.projects()[0].rootTaskId)
+        let up = try #require(try await b.level(osaka).breadcrumb.dropLast().last)
+        let parent = try await b.level(up.id)
         #expect(parent.children.first { $0.id == osaka }?.watch?.newCount == 0)
     }
 

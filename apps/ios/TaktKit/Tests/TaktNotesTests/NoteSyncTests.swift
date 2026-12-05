@@ -298,6 +298,20 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
     }
     func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
     func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
+    func runs(_ projectId: String) async throws -> RunList { try await inner.runs(projectId) }
+    func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run {
+        try await inner.startRun(projectId, startsAt: startsAt, name: name)
+    }
+    func run(_ runId: String) async throws -> RunDetail { try await inner.run(runId) }
+    func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail {
+        try await inner.updateRun(runId, name: name, startsAt: startsAt, finished: finished)
+    }
+    func deleteRun(_ runId: String) async throws { try await inner.deleteRun(runId) }
+    func runTree(_ runId: String) async throws -> ProjectTree { try await inner.runTree(runId) }
+    func complete(_ taskId: String) async throws -> RunDetail { try await inner.complete(taskId) }
+    func reopen(_ taskId: String) async throws -> RunDetail { try await inner.reopen(taskId) }
+    func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
+    func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -417,6 +431,20 @@ private struct GatedBackend: TaktBackend {
     }
     func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
     func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
+    func runs(_ projectId: String) async throws -> RunList { try await inner.runs(projectId) }
+    func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run {
+        try await inner.startRun(projectId, startsAt: startsAt, name: name)
+    }
+    func run(_ runId: String) async throws -> RunDetail { try await inner.run(runId) }
+    func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail {
+        try await inner.updateRun(runId, name: name, startsAt: startsAt, finished: finished)
+    }
+    func deleteRun(_ runId: String) async throws { try await inner.deleteRun(runId) }
+    func runTree(_ runId: String) async throws -> ProjectTree { try await inner.runTree(runId) }
+    func complete(_ taskId: String) async throws -> RunDetail { try await inner.complete(taskId) }
+    func reopen(_ taskId: String) async throws -> RunDetail { try await inner.reopen(taskId) }
+    func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
+    func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }

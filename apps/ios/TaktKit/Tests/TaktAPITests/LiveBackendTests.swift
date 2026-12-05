@@ -44,16 +44,16 @@ private func backend(_ json: String, status: HTTPResponse.Status = .ok, recorder
     )
 }
 
-private let task = #"{"id":"t","name":"大阪城","short":"大阪城","place":"","address":"","lat":34.6873,"lng":135.5262,"completed":false,"prerequisites":[],"childCount":0,"durationMinutes":90,"cost":{"amount":"12.5","currency":"JPY"},"startsAt":"2026-12-01T10:00:00+09:00","watch":null,"watchBelow":false}"#
+private let task = #"{"id":"t","name":"大阪城","short":"大阪城","place":"","address":"","lat":34.6873,"lng":135.5262,"completed":false,"skipped":false,"prerequisites":[],"childCount":0,"durationMinutes":90,"cost":{"amount":"12.5","currency":"JPY"},"startsAt":"2026-12-01T10:00:00+09:00","watch":null,"watchBelow":false}"#
 
 @Test func decodesServerTimestampsWithMilliseconds() async throws {
-    let b = backend(#"{"projects":[{"id":"ecf50ca9-d99c-41a0-9582-aea2b8a8a276","name":"日本旅行","rootTaskId":"9b35bfdc-9632-4e98-ae66-f259dcb6b4d7","currency":"CNY","timeZone":"Asia/Shanghai","createdAt":"2026-11-13T13:01:24.800Z","watchNews":false}]}"#)
+    let b = backend(#"{"projects":[{"id":"ecf50ca9-d99c-41a0-9582-aea2b8a8a276","name":"日本旅行","rootTaskId":"9b35bfdc-9632-4e98-ae66-f259dcb6b4d7","currency":"CNY","timeZone":"Asia/Shanghai","activeRuns":0,"createdAt":"2026-11-13T13:01:24.800Z","watchNews":false}]}"#)
     let projects = try await b.projects()
     #expect(projects.first?.name == "日本旅行")
 }
 
 @Test func decodesNullCoordinatesAsNil() async throws {
-    let b = backend(#"{"projectId":"p","task":{"id":"t","name":"大阪"},"breadcrumb":[{"id":"t","name":"大阪"}],"version":3,"children":[{"id":"c","name":"新","short":"新","place":"","address":"","lat":null,"lng":null,"completed":false,"prerequisites":[],"childCount":0,"watchBelow":false}]}"#)
+    let b = backend(#"{"projectId":"p","task":{"id":"t","name":"大阪"},"breadcrumb":[{"id":"t","name":"大阪"}],"version":3,"children":[{"id":"c","name":"新","short":"新","place":"","address":"","lat":null,"lng":null,"completed":false,"skipped":false,"prerequisites":[],"childCount":0,"watchBelow":false}]}"#)
     let level = try await b.level("t")
     #expect(level.children.first?.lat == nil)
     #expect(level.version == 3)
@@ -61,15 +61,15 @@ private let task = #"{"id":"t","name":"大阪城","short":"大阪城","place":""
 
 /// An installed build must decode responses from a newer server (extra keys) and an older one (no watch keys).
 @Test func toleratesUnknownAndMissingResponseKeys() async throws {
-    let newer = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","createdAt":"2026-11-13T13:01:24.800Z","watchNews":true,"futureKey":{"x":1}}],"alsoNew":true}"#)
+    let newer = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","activeRuns":0,"createdAt":"2026-11-13T13:01:24.800Z","watchNews":true,"futureKey":{"x":1}}],"alsoNew":true}"#)
     #expect(try await newer.projects().first?.watchNews == true)
 
-    let projects = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","createdAt":"2026-11-13T13:01:24.800Z","futureKey":{"x":1}}],"alsoNew":true}"#)
+    let projects = backend(#"{"projects":[{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Shanghai","activeRuns":0,"createdAt":"2026-11-13T13:01:24.800Z","futureKey":{"x":1}}],"alsoNew":true}"#)
     let p = try await projects.projects()
     #expect(p.first?.name == "日本旅行")
     #expect(p.first?.watchNews == nil)
 
-    let level = backend(#"{"projectId":"p","task":{"id":"t","name":"大阪","extra":1},"breadcrumb":[{"id":"t","name":"大阪"}],"version":3,"children":[{"id":"c","name":"新","short":"新","place":"","address":"","lat":null,"lng":null,"completed":false,"prerequisites":[],"childCount":0,"futureKey":"x"}]}"#)
+    let level = backend(#"{"projectId":"p","task":{"id":"t","name":"大阪","extra":1},"breadcrumb":[{"id":"t","name":"大阪"}],"version":3,"children":[{"id":"c","name":"新","short":"新","place":"","address":"","lat":null,"lng":null,"completed":false,"skipped":false,"prerequisites":[],"childCount":0,"futureKey":"x"}]}"#)
     let child = try #require(try await level.level("t").children.first)
     #expect(child.name == "新")
     #expect(child.watch == nil && child.watchBelow == nil)
@@ -123,7 +123,7 @@ private let noteJSON = #"{"id":"5f1c7a0e-4e0b-4a3a-9d7e-0c6f2f8f1a11","title":"2
     #expect(ImportPick(chainId: "c", stepIds: ["s"], places: [:]).places == nil)
 }
 @Test func decodesProjectTreeWithCostAndOffsetStartsAt() async throws {
-    let b = backend(#"{"project":{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Tokyo","createdAt":"2026-11-13T13:01:24.800Z","watchNews":false},"tasks":[{"id":"r","name":"日本旅行","short":"日本旅行","place":"","address":"","lat":null,"lng":null,"completed":false,"prerequisites":[],"childCount":1,"durationMinutes":null,"cost":null,"startsAt":null,"watch":null,"watchBelow":false,"parentId":null,"position":0},{"id":"t","name":"大阪城","short":"大阪城","place":"","address":"","lat":34.6873,"lng":135.5262,"completed":false,"prerequisites":[],"childCount":0,"durationMinutes":90,"cost":{"amount":"12.5","currency":"JPY"},"startsAt":"2026-12-01T10:00:00+09:00","watch":null,"watchBelow":false,"parentId":"r","position":0}]}"#)
+    let b = backend(#"{"project":{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Tokyo","activeRuns":0,"createdAt":"2026-11-13T13:01:24.800Z","watchNews":false},"tasks":[{"id":"r","name":"日本旅行","short":"日本旅行","place":"","address":"","lat":null,"lng":null,"completed":false,"skipped":false,"prerequisites":[],"childCount":1,"durationMinutes":null,"cost":null,"startsAt":null,"watch":null,"watchBelow":false,"parentId":null,"position":0},{"id":"t","name":"大阪城","short":"大阪城","place":"","address":"","lat":34.6873,"lng":135.5262,"completed":false,"skipped":false,"prerequisites":[],"childCount":0,"durationMinutes":90,"cost":{"amount":"12.5","currency":"JPY"},"startsAt":"2026-12-01T10:00:00+09:00","watch":null,"watchBelow":false,"parentId":"r","position":0}]}"#)
     let tree = try await b.tree("p")
     #expect(tree.project.timeZone == "Asia/Tokyo")
     #expect(tree.tasks.count == 2)
@@ -196,4 +196,88 @@ private let noteJSON = #"{"id":"5f1c7a0e-4e0b-4a3a-9d7e-0c6f2f8f1a11","title":"2
     #expect(await rec.request?.headerFields[.authorization] == "Bearer s3cret")
     _ = try await backend(json, recorder: rec).projects()
     #expect(await rec.request?.headerFields[.authorization] == nil)
+}
+
+// MARK: Runs
+
+extension Recorder {
+    /// "METHOD path" of the last request.
+    func call() -> String { "\(request?.method.rawValue ?? "-") \(request?.path ?? "-")" }
+}
+
+private let runJSON = #"{"id":"run1","projectId":"p","name":"日本旅行 12/20","rootTaskId":"rr","startsAt":"2026-12-20T01:00:00.000Z","finishedAt":null,"createdAt":"2026-12-06T09:00:00.000Z","done":1,"total":3,"watchNews":false}"#
+private let stepJSON = #"{"task":{"id":"s2","name":"道顿堀","place":"难波","address":"","lat":34.6687,"lng":135.5013,"prerequisites":[]},"path":[{"id":"o","name":"大阪"}]}"#
+private let detailJSON = #"{"run":\#(runJSON),"state":{"projectId":"p","runId":"run1","total":3,"index":1,"finished":false,"current":\#(stepJSON),"next":{"step":{"task":{"id":"s3","name":"浅草寺","place":"","address":"","lat":null,"lng":null,"prerequisites":[{"id":"q","action":"买票","urgency":"before","done":false}]},"path":[{"id":"t","name":"东京"}]},"km":null,"stage":{"from":{"id":"o","name":"大阪"},"to":{"id":"t","name":"东京"}},"prerequisites":[{"taskId":"s3","taskName":"浅草寺","prerequisite":{"id":"q","action":"买票","urgency":"before","done":false}}]},"later":[],"previousTaskId":"s1"}}"#
+
+@Test func startRunSendsTheStartAndDecodesTheRun() async throws {
+    let rec = Recorder()
+    let b = backend(#"{"run":\#(runJSON)}"#, status: .created, recorder: rec)
+    let run = try await b.startRun("p", startsAt: Date(timeIntervalSince1970: 1_797_728_400), name: nil)
+    #expect(run.id == "run1" && run.rootTaskId == "rr" && run.finishedAt == nil && run.done == 1)
+    #expect(await rec.call() == "POST /projects/p/runs")
+    let json = object(await rec.body)
+    #expect(Set(json.keys) == ["startsAt"]) // no name = the server's default
+    #expect(json["startsAt"] as? String == "2026-12-20T01:00:00.000Z")
+}
+
+@Test func emptyProjectIsAnApiError() async throws {
+    let b = backend(#"{"error":"empty_project","message":"Add a step before starting the project"}"#, status: .conflict)
+    await #expect(throws: BackendError.api(status: 409, code: "empty_project", message: "Add a step before starting the project")) {
+        _ = try await b.startRun("p", startsAt: Date(), name: "x")
+    }
+}
+
+@Test func decodesRunsAndDetail() async throws {
+    let list = try await backend(#"{"active":[\#(runJSON)],"finished":[]}"#).runs("p")
+    #expect(list.active.map(\.id) == ["run1"] && list.finished.isEmpty)
+    let d = try await backend(detailJSON).run("run1")
+    #expect(d.state.current?.task.id == "s2" && d.state.current?.path.map(\.name) == ["大阪"])
+    #expect(d.state.next?.stage?.to?.id == "t" && d.state.next?.km == nil)
+    #expect(d.state.next?.prerequisites.first?.taskName == "浅草寺")
+    #expect(d.state.previousTaskId == "s1")
+}
+
+@Test func runStateCallsHitTheirRoutes() async throws {
+    let rec = Recorder()
+    let b = backend(detailJSON, recorder: rec)
+    _ = try await b.complete("s2")
+    #expect(await rec.call() == "POST /tasks/s2/complete")
+    _ = try await b.reopen("s1")
+    #expect(await rec.call() == "DELETE /tasks/s1/complete")
+    _ = try await b.skip("s2")
+    #expect(await rec.call() == "POST /tasks/s2/skip")
+    _ = try await b.unskip("s2")
+    #expect(await rec.call() == "DELETE /tasks/s2/skip")
+}
+
+@Test func updateRunSendsOnlyGivenFields() async throws {
+    let rec = Recorder()
+    let b = backend(detailJSON, recorder: rec)
+    _ = try await b.updateRun("run1", name: nil, startsAt: nil, finished: true)
+    #expect(await rec.call() == "PATCH /runs/run1")
+    #expect(object(await rec.body) as NSDictionary == ["finished": true] as NSDictionary)
+}
+
+@Test func templateOnlyWritesMapToTheirCode() async throws {
+    let b = backend(#"{"error":"template_only_in_run","message":"Only tasks of a run carry times, progress and watches"}"#, status: .conflict)
+    await #expect(throws: BackendError.api(status: 409, code: "template_only_in_run", message: "Only tasks of a run carry times, progress and watches")) {
+        _ = try await b.complete("t")
+    }
+    await #expect(throws: BackendError.api(status: 409, code: "template_only_in_run", message: "Only tasks of a run carry times, progress and watches")) {
+        _ = try await b.setPrerequisite("q", done: true)
+    }
+    let finished = backend(#"{"error":"template_step","message":"copied"}"#, status: .conflict)
+    await #expect(throws: BackendError.api(status: 409, code: "template_step", message: "copied")) {
+        _ = try await finished.deleteTask("t")
+    }
+}
+
+@Test func runTreeCarriesTheRunId() async throws {
+    let rec = Recorder()
+    let b = backend(#"{"project":{"id":"p","name":"日本旅行","rootTaskId":"r","currency":"CNY","timeZone":"Asia/Tokyo","createdAt":"2026-11-13T13:01:24.800Z","watchNews":false,"activeRuns":1},"runId":"run1","tasks":[{"id":"rr","name":"日本旅行","short":"日本旅行","place":"","address":"","lat":null,"lng":null,"completed":false,"skipped":false,"prerequisites":[],"childCount":0,"durationMinutes":null,"cost":null,"startsAt":"2026-12-20T01:00:00.000Z","watch":null,"watchBelow":false,"parentId":null,"position":0}]}"#, recorder: rec)
+    let tree = try await b.runTree("run1")
+    #expect(tree.runId == "run1" && tree.project.activeRuns == 1)
+    #expect(await rec.request?.path == "/runs/run1/tree")
+    _ = try await backend(#"{"id":"run1"}"#, recorder: rec).deleteRun("run1")
+    #expect(await rec.call() == "DELETE /runs/run1")
 }
