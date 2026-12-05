@@ -344,6 +344,11 @@ private func names(_ m: LevelModel) -> [String] { m.items.map(\.name) }
         let plan = PlanModel(project: project, run: run, backend: backend)
         #expect(plan.path == [run.rootTaskId])
         #expect(plan.isRun && plan.runs == nil)
+        await plan.current.load()
+        #expect(plan.overline == "日本旅行" && plan.title == run.name)
+        plan.open(plan.current.items[0].id)
+        await plan.current.load()
+        #expect(plan.overline == run.name && plan.title == "大阪")
         let template = PlanModel(project: project, backend: backend)
         #expect(!template.isRun && template.runs?.projectId == project.id)
     }

@@ -19,10 +19,16 @@ struct TaskRow: View {
     var flashing = false
     /// Fading and shrinking away before a move takes it off the level.
     var leaving = false
+    /// The small line under the name: start time in a run, duration · cost in the template.
+    var meta = ""
+    /// A run's step: the box is 完成 (not the map scope), 左滑 is 跳过 / 恢复 (not 删除), skipped rows are dimmed and
+    /// struck through.
+    var run = false
     let onToggle: () -> Void
     let onOpen: () -> Void
-    /// Horizontal swipe on the card: left (true) shows 删除, right (false) hides it.
+    /// Horizontal swipe on the card: left (true) shows 删除 (跳过 / 恢复 in a run), right (false) hides it.
     var onSwipe: (_ open: Bool) -> Void = { _ in }
+    /// 删除, or in a run 跳过 / 恢复.
     var onDelete: () -> Void = {}
     /// The name: opens 编辑任务.
     var onEdit: () -> Void = {}
@@ -37,13 +43,21 @@ struct TaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 2) {
-            CheckBox(on: selected, label: task.name, action: onToggle)
+            if run {
+                // A stage's box follows its steps; only steps are ticked. Skipped is not done.
+                CheckBox(on: task.completed && !task.skipped, label: task.name, onLabel: "取消完成：", offLabel: "完成：",
+                         action: onToggle)
+                    .disabled(task.childCount > 0)
+            } else {
+                CheckBox(on: selected, label: task.name, action: onToggle)
+            }
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(number).").foregroundStyle(Palette.muted).fontWeight(.medium)
                     // A tap, not a Button: a Button here would swallow the card's 左滑.
                     Text(task.name)
+                        .strikethrough(skipped, color: Palette.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture(perform: onEdit)
@@ -106,20 +120,40 @@ struct TaskRow: View {
         )
         .shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: dragging ? 12 : 0, y: dragging ? 10 : 0)
         .opacity(compact && leg == "未定位" ? 0.45 : 1)
+        .opacity(skipped ? 0.45 : 1)
+        .animation(Motion.fade, value: skipped)
+        .animation(Motion.fade, value: task.completed)
         .opacity(leaving ? 0 : 1)
         // 减少动态效果: it only fades.
         .scaleEffect(leaving && !reduce ? 0.9 : 1)
         .animation(.easeInOut(duration: 0.24), value: leaving)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("row.\(task.name)")
-        .accessibilityAction(named: "删除") { onDelete() }
+        .accessibilityValue(run ? (skipped ? "已跳过" : task.completed ? "已完成" : "") : "")
+        .accessibilityAction(named: swipeTitle) { onDelete() }
     }
+
+    private var skipped: Bool { run && task.skipped }
+    private var swipeTitle: String { run ? (task.skipped ? "恢复" : "跳过") : "删除" }
 
     /// Slides in from the right edge and covers the drag handle. Hidden = not in the hierarchy at
     /// all (as with the sheets), so VoiceOver and UI tests never find it; VoiceOver users get the
     /// row's 删除 action instead.
     @ViewBuilder private var deleteButton: some View {
-        if revealed {
+        if revealed && run {
+            Button(action: onDelete) {
+                Text(swipeTitle)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.bg)
+                    .frame(width: 80)
+                    .frame(maxHeight: .infinity)
+                    .background(Palette.muted)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(swipeTitle)：\(task.name)")
+            .transition(.move(edge: .trailing))
+        } else if revealed {
             Button(action: onDelete) {
                 Image(systemName: "trash")
                     .font(.system(size: 18, weight: .semibold))
@@ -138,6 +172,14 @@ struct TaskRow: View {
     /// 地点 · 前置条件 · "N 项 ›" — folded away in 地图 mode.
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.muted)
+                        .contentTransition(.numericText())
+                }
+
                 if !task.place.isEmpty {
                     Label {
                         Text(task.place)

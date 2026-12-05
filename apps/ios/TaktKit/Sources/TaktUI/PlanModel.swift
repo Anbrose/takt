@@ -57,9 +57,19 @@ public final class PlanModel {
 
     public var current: LevelModel { model(for: path.last ?? rootTaskId) }
     public var isRoot: Bool { path.count <= 1 }
-    /// Small line above the title: "Project" at the root, otherwise the parent's name.
+    /// Small line above the title: "Project" at the root (a run: the project's name), otherwise the parent's name
+    /// (the run's name for its first level).
     public var overline: String {
-        isRoot ? "Project" : current.breadcrumb.dropLast().last?.name ?? project.name
+        if isRoot { return isRun ? project.name : "Project" }
+        guard let up = current.breadcrumb.dropLast().last else { return project.name }
+        if let run, up.id == run.rootTaskId { return run.name }
+        return up.name
+    }
+
+    /// The level's title: the run's name at a run's root, else the level's task (the project's name until loaded).
+    public var title: String {
+        if let run, isRoot { return run.name }
+        return current.name.isEmpty ? project.name : current.name
     }
 
     public func model(for taskId: String) -> LevelModel {
@@ -164,6 +174,14 @@ public final class AppModel {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             withAnimation(animation) { phase = .failed("连不上服务器") }
         }
+    }
+
+    /// 执行 for one run of a project.
+    public func runModel(_ runId: String) -> RunModel { RunModel(runId: runId, backend: backend, travel: travel) }
+
+    /// A run's own task list (执行 › 编辑).
+    public func plan(for project: Project, run: Run) -> PlanModel {
+        PlanModel(project: project, run: run, backend: backend, travel: travel)
     }
 
     public func openProject(_ project: Project, animation: Animation? = nil) {

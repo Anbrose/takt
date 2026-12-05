@@ -98,6 +98,9 @@ public enum Motion {
     public static let pane = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.32)
     public static let segment = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.26)
 
+    /// 执行 timeline moving on a step (prototype 460 ms on the page curve).
+    public static let timeline = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.46)
+
     static func with<R>(_ animation: Animation, reduce: Bool, _ body: () throws -> R) rethrows -> R {
         try withAnimation(reduce ? nil : animation, body)
     }

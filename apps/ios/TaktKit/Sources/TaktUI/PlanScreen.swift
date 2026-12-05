@@ -8,6 +8,8 @@ public struct PlanScreen: View {
     @Binding var theme: ThemeChoice
     /// Back from the top level (to the Project 列表). nil = no list behind this screen.
     var onExit: (() -> Void)?
+    /// 进行中 › a run (or one just started): its 执行 screen.
+    var onOpenRun: ((Run) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var adding = false
     /// Bottom edge (global) of the 「移到「父任务」」 zone while it shows.
@@ -17,6 +19,10 @@ public struct PlanScreen: View {
     /// 消息 is pushed over the level.
     @State private var messages: Messages?
     @State private var width: CGFloat = 390
+    /// 规划 | 进行中 (the template's first level only).
+    @State private var tab: PlanTab = .plan
+    /// 开始 is up.
+    @State private var starting = false
 
     struct Messages: Identifiable {
         let task: TaskSummary
@@ -24,11 +30,18 @@ public struct PlanScreen: View {
         var id: String { task.id }
     }
 
-    public init(plan: PlanModel, theme: Binding<ThemeChoice>, onExit: (() -> Void)? = nil) {
+    public init(
+        plan: PlanModel, theme: Binding<ThemeChoice>, onExit: (() -> Void)? = nil, onOpenRun: ((Run) -> Void)? = nil
+    ) {
         self.plan = plan
         self._theme = theme
         self.onExit = onExit
+        self.onOpenRun = onOpenRun
     }
+
+    /// The template's first level carries 开始 and the 规划 | 进行中 segment.
+    private var showsRuns: Bool { plan.runs != nil && plan.isRoot }
+    private var onRuns: Bool { showsRuns && tab == .runs }
 
     /// The back button shows inside a stage, and at the top level when there is a list to return to.
     private var canGoBack: Bool { !plan.isRoot || onExit != nil }
@@ -56,24 +69,64 @@ public struct PlanScreen: View {
     private var planContent: some View {
         VStack(spacing: 0) {
             header
+            if showsRuns, let runs = plan.runs {
+                PlanTabs(tab: $tab, count: runs.loaded ? runs.active.count : plan.project.activeRuns)
+                    .padding(EdgeInsets(top: 0, leading: Metrics.gutter, bottom: 10, trailing: Metrics.gutter))
+                    .transition(.opacity)
+            }
             ZStack {
-                LevelList(
-                    model: level, plan: plan, adding: $adding, onOpen: open, overUpZone: overUpZone,
-                    onEdit: edit, onMessages: { showMessages($0, plan.watchModel(for: $0)) })
-                    .id(level.taskId)
-                    .transition(navTransition)
+                if onRuns, let runs = plan.runs {
+                    RunsListView(runs: runs, onOpen: { onOpenRun?($0) })
+                        .transition(tabTransition(.runs))
+                } else {
+                    LevelList(
+                        model: level, plan: plan, adding: $adding, onOpen: open, overUpZone: overUpZone,
+                        onEdit: edit, onMessages: { showMessages($0, plan.watchModel(for: $0)) })
+                        .id(level.taskId)
+                        .transition(showsRuns ? tabTransition(.plan) : navTransition)
+                }
             }
             .clipped()
             .overlay(alignment: .top) { upZone }
         }
         .background(Palette.bg.ignoresSafeArea())
-        .overlay(alignment: .bottomTrailing) { AddButton(hidden: level.isEditing || adding) { add() } }
+        .overlay(alignment: .bottomTrailing) { AddButton(hidden: level.isEditing || adding || onRuns) { add() } }
         .overlay(alignment: .bottom) { SaveBar(model: level) }
         .overlay { NewTaskSheet(model: level, isPresented: $adding) }
         .overlay { TaskEditSheet(plan: plan, level: level, task: $editing, onMessages: showMessages) }
         .overlay { nestConfirm }
+        .overlay {
+            StartRunSheet(isPresented: $starting, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
+                          onStart: startRun)
+        }
         .overlay(alignment: .top) { NoticeToast(model: level) }
+        .overlay(alignment: .top) { if let runs = plan.runs { TextToast(text: Bindable(runs).notice) } }
         .task(id: level.taskId) { if level.level == nil, level.status != .loading { await level.load() } }
+        .task { await plan.schedule.load() }
+        .task { await plan.runs?.load() }
+    }
+
+    // MARK: 开始 / 进行中
+
+    /// 规划 ↔ 进行中: the content slides the way the highlight goes.
+    private func tabTransition(_ side: PlanTab) -> AnyTransition {
+        if reduce { return .opacity }
+        return .asymmetric(insertion: .offset(x: side == .runs ? 28 : -28).combined(with: .opacity), removal: .opacity)
+    }
+
+    private func start() {
+        Motion.with(Motion.sheet, reduce: reduce) { starting = true }
+    }
+
+    /// The run starts, 进行中 shows it, and its 执行 screen opens once the sheet is down.
+    private func startRun(_ at: Date) async -> Bool {
+        guard let runs = plan.runs, let run = await runs.start(at: at) else { return false }
+        Motion.with(Motion.segment, reduce: reduce) { tab = .runs }
+        Task {
+            try? await Task.sleep(for: .milliseconds(reduce ? 200 : 340))
+            onOpenRun?(run)
+        }
+        return true
     }
 
     // MARK: 监测
@@ -174,7 +227,7 @@ public struct PlanScreen: View {
                 Text(plan.overline)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.muted)
-                Text(level.name.isEmpty ? plan.project.name : level.name)
+                Text(plan.title)
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
@@ -184,7 +237,13 @@ public struct PlanScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 8)
 
-            ThemeToggle(theme: $theme)
+            ZStack {
+                if showsRuns {
+                    StartButton(action: start).transition(.opacity)
+                } else {
+                    ThemeToggle(theme: $theme).transition(.opacity)
+                }
+            }
         }
         .padding(EdgeInsets(top: 12, leading: Metrics.gutter, bottom: 12, trailing: Metrics.gutter))
     }
@@ -273,6 +332,7 @@ struct LevelList: View {
                         OrderRail(model: model)
                         rows
                     }
+                    if !plan.isRun { totals }
                 }
                 .padding(.horizontal, Metrics.gutter)
                 .padding(.top, 4)
@@ -298,6 +358,24 @@ struct LevelList: View {
         }
     }
 
+    /// The template level's whole duration and cost (no clock times: those live in runs).
+    @ViewBuilder private var totals: some View {
+        let t = plan.schedule.totalsText(level: model.taskId)
+        if t.duration != nil || t.cost != nil {
+            HStack {
+                Text(t.duration ?? "")
+                Spacer()
+                Text(t.cost ?? "")
+            }
+            .font(.system(size: 15, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(Palette.text)
+            .contentTransition(.numericText())
+            .padding(.top, 2)
+            .transition(.opacity)
+        }
+    }
+
     /// Just 地图, full width (新建 is the floating +).
     private var toolbar: some View {
         ToolButton(
@@ -314,6 +392,12 @@ struct LevelList: View {
         Task { await model.delete(id) }
     }
 
+    /// In a run: 跳过 / 恢复.
+    private func skip(_ task: TaskSummary) {
+        Motion.with(Motion.settle, reduce: reduce) { swiped = nil }
+        Task { await model.setSkipped(task.id, !task.skipped) }
+    }
+
     /// While a 删除 button is showing, the next tap on a card just closes it.
     private func closeSwipe() -> Bool {
         guard swiped != nil else { return false }
@@ -323,6 +407,7 @@ struct LevelList: View {
 
     private var rows: some View {
         let legs = plan.mapOn ? summary.legText : [:]
+        let meta = plan.schedule.meta(level: model.taskId, order: model.liveOrder)
         return VStack(spacing: LevelModel.rowGap) {
             ForEach(Array(model.items.enumerated()), id: \.element.id) { index, task in
                 let dragged = model.drag?.id == task.id
@@ -337,16 +422,22 @@ struct LevelList: View {
                     nestOn: model.nestTarget == task.id,
                     flashing: model.flash == task.id,
                     leaving: model.leaving == task.id,
+                    meta: meta[task.id] ?? "",
+                    run: plan.isRun,
                     onToggle: {
                         if closeSwipe() { return }
-                        Motion.with(Motion.fade, reduce: reduce) { model.toggle(task.id) }
+                        if plan.isRun {
+                            Task { await model.setDone(task.id, !task.completed) }
+                        } else {
+                            Motion.with(Motion.fade, reduce: reduce) { model.toggle(task.id) }
+                        }
                     },
                     onOpen: { if !closeSwipe() { onOpen(task.id) } },
                     onSwipe: { open in
                         guard !model.isEditing else { return }
                         Motion.with(Motion.settle, reduce: reduce) { swiped = open ? task.id : nil }
                     },
-                    onDelete: { delete(task.id) },
+                    onDelete: { plan.isRun ? skip(task) : delete(task.id) },
                     onEdit: { if !closeSwipe() { onEdit(task) } },
                     onMessages: { if !closeSwipe() { onMessages(task) } },
                     onDragChanged: { dy, y in
@@ -541,5 +632,23 @@ struct NoticeToast: View {
         }
         .padding(.top, 8)
         .motion(Motion.sheet, value: model.notice, reduce: reduce)
+    }
+}
+
+/// 开始: round filled play button (project header, top right).
+struct StartButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "play.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Palette.onFill)
+                .frame(width: Metrics.hit, height: Metrics.hit)
+                .background(Palette.fill, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("开始")
     }
 }

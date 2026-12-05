@@ -86,11 +86,13 @@ public final class RunModel {
 
     /// "HH:mm" on the current step's day (else the first timed step's), "M/d HH:mm" on any other day; nil when the
     /// step has no time.
-    public func timeText(_ step: Step) -> String? {
+    /// `among`: `steps` already at hand (saves laying the run out again).
+    public func timeText(_ step: Step, among steps: [Step]? = nil) -> String? {
         guard let time = step.time else { return nil }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
-        let day = (current ?? steps.first { $0.time != nil })?.time
+        let all = steps ?? self.steps
+        let day = (all.first { $0.state == .current } ?? all.first { $0.time != nil })?.time
         let clock = Self.format("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", time, cal)
         if let day, cal.isDate(time, inSameDayAs: day) { return clock }
         return Self.format("\(month: .defaultDigits)/\(day: .defaultDigits) ", time, cal) + clock

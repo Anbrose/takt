@@ -14,6 +14,8 @@ public final class RunsModel {
 
     public private(set) var active: [Run] = []
     public private(set) var finished: [Run] = []
+    /// The list has come back at least once.
+    public private(set) var loaded = false
     /// Short, user-facing message for the last failure. Cleared on the next action.
     public var notice: String?
     /// The last failure as the server put it (e.g. code "empty_project").
@@ -31,6 +33,7 @@ public final class RunsModel {
             let list = try await backend.runs(projectId)
             active = list.active
             finished = list.finished
+            loaded = true
         } catch {
             fail(error, "加载失败")
         }

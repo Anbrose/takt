@@ -25,8 +25,10 @@ public struct RootView: View {
         enum Kind {
             case notes
             case search(SearchModel)
-            /// A project opened from 查找.
+            /// A project opened from 查找, or a run's own task list (执行 › 编辑).
             case plan(PlanModel)
+            /// 执行: one run of `project`.
+            case run(RunModel, Project)
             /// `cue`: opened from a 查找 transcript hit, the player waits paused at this time.
             case note(NoteDetailModel, ImportDockModel, cue: Int?)
         }
@@ -93,7 +95,7 @@ public struct RootView: View {
         GeometryReader { geo in
             ZStack {
                 listLayer(geo.size.width)
-                planLayer
+                planLayer(geo.size.width)
                 routeLayers(geo.size.width)
             }
             .onChange(of: covered) { _, now in
@@ -120,16 +122,17 @@ public struct RootView: View {
     }
 
     @ViewBuilder
-    private var planLayer: some View {
+    private func planLayer(_ width: CGFloat) -> some View {
         if let plan = app.open {
-            PlanScreen(plan: plan, theme: theme) {
+            PlanScreen(plan: plan, theme: theme, onExit: {
                 listMounted = true
                 // Next runloop: the list is laid out (drifted left, dimmed) before it slides back.
                 DispatchQueue.main.async {
                     app.closeProject(animation: pushAnimation)
                 }
-            }
+            }, onOpenRun: { openRun($0, of: plan.project) })
             .id(plan.project.id)
+            .modifier(Covered(on: !routes.isEmpty, width: width, reduce: reduce))
             .modifier(Pushed(reduce: reduce))
             .zIndex(1)
         }
@@ -151,7 +154,11 @@ public struct RootView: View {
         case .search(let search):
             SearchScreen(model: search, onBack: pop, onOpen: openHit)
         case .plan(let plan):
-            PlanScreen(plan: plan, theme: theme, onExit: pop)
+            PlanScreen(plan: plan, theme: theme, onExit: pop, onOpenRun: { openRun($0, of: plan.project) })
+        case .run(let run, let project):
+            RunScreen(model: run, projectName: project.name, onBack: pop) { r in
+                push(.plan(app.plan(for: project, run: r)))
+            }
         case .notes:
             if #available(iOS 26, macOS 26, *), let notes {
                 NotesListScreen(notes: notes, onBack: pop, onOpen: openNote, onRecord: record)
@@ -178,10 +185,23 @@ public struct RootView: View {
         if routes.count == 1 && app.open == nil { listMounted = true }
         // A project opened from 查找 may have had its news read.
         if case .plan = routes.last?.kind { Task { await app.refreshNews(animation: Motion.fade) } }
+        // What was done on top shows on the screen underneath: a run's progress on its timeline and on 进行中.
+        switch routes.dropLast().last?.kind {
+        case .run(let run, _): Task { await run.load() }
+        case .plan(let plan): Task { await plan.runs?.load() }
+        case nil: Task { await app.open?.runs?.load() }
+        default: break
+        }
         // Next runloop: the screen below is laid out (drifted left, dimmed) before it slides back.
         DispatchQueue.main.async {
             withAnimation(pushAnimation) { _ = routes.popLast() }
         }
+    }
+
+    /// 执行 for `run`; it loads itself.
+    private func openRun(_ run: Run, of project: Project) {
+        if case .run = routes.last?.kind { return }
+        push(.run(app.runModel(run.id), project))
     }
 
     /// Pushes at once; the detail loads itself and shows its loading state meanwhile.

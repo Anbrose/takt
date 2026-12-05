@@ -38,6 +38,9 @@ struct PrerequisiteTag: View {
 struct CheckBox: View {
     let on: Bool
     let label: String
+    /// VoiceOver verb before `label`, when ticked / not ticked.
+    var onLabel = "取消勾选："
+    var offLabel = "勾选："
     let action: () -> Void
 
     var body: some View {
@@ -56,7 +59,7 @@ struct CheckBox: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel((on ? "取消勾选：" : "勾选：") + label)
+        .accessibilityLabel((on ? onLabel : offLabel) + label)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

@@ -1,7 +1,7 @@
 import XCTest
 
-/// 监测: turning a task's watch on in 编辑任务, and reading what was collected (消息).
-/// `-demoWatchItem` seeds the demo data with a watch on 大阪 › 道顿堀 that found one unseen item.
+/// 监测: turning a task's watch on in 编辑任务, and reading what was collected (消息). Watches live on runs only.
+/// `-demoWatchItem` seeds the demo data with a run of 日本旅行 whose 大阪 › 道顿堀 is watched and found one unseen item.
 final class WatchUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -22,6 +22,21 @@ final class WatchUITests: XCTestCase {
         add(a)
     }
 
+    private var demoRun: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'run.日本旅行'")).firstMatch
+    }
+
+    /// 进行中 › the demo run › 编辑: the run's own task list.
+    private func openRunList() {
+        app.buttons["进行中"].tap()
+        XCTAssertTrue(demoRun.waitForExistence(timeout: 3))
+        demoRun.tap()
+        let edit = app.buttons["编辑"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(app.buttons["进入 大阪，6 项"].waitForExistence(timeout: 5))
+    }
+
     private func enterOsaka() {
         let open = app.buttons["进入 大阪，6 项"]
         XCTAssertTrue(open.waitForExistence(timeout: 5))
@@ -36,6 +51,7 @@ final class WatchUITests: XCTestCase {
 
     func testTurnOnWatchInEditSheet() {
         openTrip(app)
+        openRunList()
         enterOsaka()
 
         app.buttons["编辑：海游馆"].tap()
@@ -86,6 +102,10 @@ final class WatchUITests: XCTestCase {
         XCTAssertEqual(trip.value as? String, "有新消息", "the Project card has a dot")
         snap("Project 列表 · 圆点")
         openTrip(app)
+        app.buttons["进行中"].tap()
+        XCTAssertTrue(demoRun.waitForExistence(timeout: 3))
+        XCTAssertTrue((demoRun.value as? String ?? "").hasSuffix("有新消息"), "the run has a dot")
+        openRunList()
 
         XCTAssertTrue(row("大阪").descendants(matching: .any)["有新消息"].waitForExistence(timeout: 3),
                       "parent row: news below")
@@ -106,11 +126,18 @@ final class WatchUITests: XCTestCase {
         XCTAssertTrue(row("道顿堀").waitForExistence(timeout: 3))
         XCTAssertTrue(gone(pill), "seen → badge gone")
 
-        app.buttons["返回"].tap()
+        tapBack(app)
         XCTAssertTrue(row("大阪").waitForExistence(timeout: 3))
         XCTAssertTrue(gone(row("大阪").descendants(matching: .any)["有新消息"]), "parent dot gone")
 
-        app.buttons["返回"].tap()
+        tapBack(app) // the run's list → its timeline
+        XCTAssertTrue(gone(row("大阪")))
+        tapBack(app) // → 进行中
+        XCTAssertTrue(demoRun.waitForExistence(timeout: 3))
+        let read = expectation(for: NSPredicate(format: "NOT (value ENDSWITH '有新消息')"), evaluatedWith: demoRun)
+        wait(for: [read], timeout: 3)
+
+        tapBack(app)
         XCTAssertTrue(trip.waitForExistence(timeout: 3))
         let cleared = expectation(for: NSPredicate(format: "value == ''"), evaluatedWith: trip)
         wait(for: [cleared], timeout: 3)
