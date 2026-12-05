@@ -44,6 +44,17 @@ async function addNote(title: string, transcript: ReturnType<typeof line>[], own
 }
 
 describe('search', () => {
+  it('finds template tasks only, not their run copies', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/projects/${(await app.inject({ url: '/projects' })).json().projects[0].id}/runs`,
+      payload: { startsAt: '2026-12-10T01:00:00.000Z' },
+    });
+    expect(res.statusCode).toBe(201);
+    const { body } = await search('环球影城');
+    expect(body.tasks.map((t: { id: string }) => t.id)).toEqual([ids.get('usj')]);
+  });
+
   it('findsProjectTaskAndTranscript', async () => {
     const note = await addNote('周会', [line('先聊预算'), line('下周去大阪玩', 4000)]);
     const { status, body } = await search('大阪');

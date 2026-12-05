@@ -17,7 +17,8 @@ import {
   toSummary,
   transcriptHash,
 } from '../services/notes.ts';
-import { projectOfTask } from '../services/tree.ts';
+import { assertWritable } from '../services/runs.ts';
+import { treeOfTask } from '../services/tree.ts';
 import { notePrefix, segmentObject, type AudioStore } from '../storage/audio-store.ts';
 
 type ImportedStep = z.infer<typeof ImportedStepSchema>;
@@ -273,7 +274,8 @@ export function noteRoutes(
         .where(and(eq(notes.id, params.noteId), eq(notes.ownerId, owner)))
         .for('update');
       if (!row) throw notFound('Note');
-      await projectOfTask(tx, owner, body.parentTaskId);
+      // A finished run is read-only.
+      await assertWritable(tx, await treeOfTask(tx, owner, body.parentTaskId), 'edit');
 
       // Validate every pick against the current draft before writing anything.
       const draft = new Map(row.extraction.chains.map((c) => [c.id, c]));

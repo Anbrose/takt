@@ -6,7 +6,7 @@ import { isPermutation, planRoute, prepList, type TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
-import { assertWritable } from '../services/runs.ts';
+import { assertWritable, syncFinished } from '../services/runs.ts';
 import { refreshTreeWatches, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 import {
   breadcrumb,
@@ -262,6 +262,8 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
       for (const [i, r] of rest.entries()) {
         await tx.update(tasks).set({ position: i }).where(eq(tasks.id, r.id));
       }
+      // Dropping the last open step finishes the run.
+      if (key.runId !== null) await syncFinished(tx, key, false);
       return row.parentId;
     });
     await refreshTreeWatches(db, key, ctx.now());

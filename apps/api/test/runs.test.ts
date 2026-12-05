@@ -324,6 +324,28 @@ describe('runs', () => {
     expect((await call('POST', `/tasks/${id('osaka')}/children`, { name: 'x' })).status).toBe(201);
     await call('PATCH', `/runs/${run.id}`, { finished: true });
     expect((await call('PATCH', `/runs/${run.id}`, { finished: false })).body.run.finishedAt).toBeNull();
+    // Importing note steps into a finished run is an edit too.
+    await call('PATCH', `/runs/${run.id}`, { finished: true });
+    const noteId = crypto.randomUUID();
+    await call('POST', '/notes', { id: noteId, locale: 'zh-CN' });
+    const draft = {
+      version: 0,
+      chains: [
+        {
+          id: crypto.randomUUID(),
+          name: '链',
+          steps: [{ id: crypto.randomUUID(), name: '买票', place: null, quote: { startMs: 0, endMs: 1 } }],
+        },
+      ],
+    };
+    const saved = await call('PUT', `/notes/${noteId}/extraction`, draft);
+    expect(saved.status).toBe(200);
+    const chain = saved.body.extraction.chains[0];
+    const imp = await call('POST', `/notes/${noteId}/import`, {
+      parentTaskId: id('osaka'),
+      picks: [{ chainId: chain.id, stepIds: [chain.steps[0].id] }],
+    });
+    expect(imp).toMatchObject(err);
   });
 
   it('delete only added steps', async () => {
@@ -342,6 +364,17 @@ describe('runs', () => {
     expect(del.body.children.map((c: { name: string }) => c.name)).not.toContain('超市');
     // Template tasks can still be deleted from the project.
     expect((await call('DELETE', `/tasks/${templateIds.get('castle')}`)).status).toBe(200);
+  });
+
+  it('deleting the last open (added) step finishes the run', async () => {
+    const { run } = await start();
+    const added = await call('POST', `/tasks/${run.rootTaskId}/children`, { name: '收尾' });
+    for (const l of await leaves(run.id)) if (l !== added.body.id) await call('POST', `/tasks/${l}/complete`);
+    expect((await call('GET', `/runs/${run.id}`)).body.run.finishedAt).toBeNull();
+    expect((await call('DELETE', `/tasks/${added.body.id}`)).status).toBe(200);
+    const r = await call('GET', `/runs/${run.id}`);
+    expect(r.body.run.finishedAt).not.toBeNull();
+    expect(r.body.state.finished).toBe(true);
   });
 
   it('retime shifts fixed times', async () => {

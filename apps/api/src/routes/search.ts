@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
@@ -36,7 +36,8 @@ export function searchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner) 
       .select({ id: tasks.id, name: tasks.name, projectId: tasks.projectId, parentId: tasks.parentId })
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(projects.ownerId, owner), isNotNull(tasks.parentId), like(tasks.name)))
+      // Template tasks only: every run holds a copy of each.
+      .where(and(eq(projects.ownerId, owner), isNotNull(tasks.parentId), isNull(tasks.runId), like(tasks.name)))
       .orderBy(asc(tasks.name), asc(tasks.position), asc(tasks.id))
       .limit(CAP);
 
