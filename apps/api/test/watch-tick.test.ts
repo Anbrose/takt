@@ -10,6 +10,7 @@ import type { WatchLimits } from '../src/services/watch-view.ts';
 import { FakeSearcher, type SearchHit } from '../src/watch/search.ts';
 import { FakeSummarizer } from '../src/watch/summarizer.ts';
 import { FakeWeather, type Forecast } from '../src/watch/weather.ts';
+import { inRun, startTestRun } from './helpers.ts';
 
 const NOW = new Date('2026-11-29T12:00:00.000Z');
 const MIN = 60_000;
@@ -29,11 +30,12 @@ let handle: DbHandle;
 let app: ReturnType<typeof buildApp>;
 let ids: Map<string, string>;
 let clock: Date;
+let runRoot: string;
 const id = (key: string) => ids.get(key)!;
 
 beforeEach(async () => {
   handle = await openDb();
-  ({ ids } = await seedTrip(handle.db, 'local'));
+  const seeded = await seedTrip(handle.db, 'local');
   clock = NOW;
   app = buildApp({
     db: handle.db,
@@ -43,6 +45,10 @@ beforeEach(async () => {
     summarizer: new FakeSummarizer(),
     weather: new FakeWeather(),
   });
+  // Watches live on run tasks: every fixture key points at the run's copy.
+  const { run, runIds } = await startTestRun(app, handle.db, seeded.project.id, NOW);
+  ids = inRun(seeded.ids, runIds);
+  runRoot = run.rootTaskId;
 });
 afterEach(async () => {
   await app.close();
@@ -202,7 +208,7 @@ describe('runTick', () => {
     expect((await usjRow()).watch).toMatchObject({ newCount: 0 });
     const project = (await call('GET', '/projects')).body.projects[0];
     expect(project.watchNews).toBe(false);
-    const osaka = (await call('GET', `/tasks/${project.rootTaskId}/children`)).body.children.find(
+    const osaka = (await call('GET', `/tasks/${runRoot}/children`)).body.children.find(
       (c: { id: string }) => c.id === id('osaka'),
     );
     expect(osaka.watchBelow).toBe(false);

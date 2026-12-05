@@ -4,6 +4,7 @@ import { openDb, type DbHandle } from '../src/db/client.ts';
 import { buildApp } from '../src/app.ts';
 import { projects, searchCache, taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
 import { seedTrip } from '../src/db/seed.ts';
+import { inRun, startTestRun } from './helpers.ts';
 
 let handle: DbHandle;
 let taskId: string;
@@ -49,7 +50,9 @@ describe('watch routes', () => {
   const DAY = 86_400_000;
   let app: ReturnType<typeof buildApp>;
   let ids: Map<string, string>;
+  /** The template's id, with the run's root: watches live on run tasks. */
   let project: { id: string; rootTaskId: string };
+  let runId: string;
   const id = (key: string) => ids.get(key)!;
 
   const make = (maxActive = 20) =>
@@ -62,8 +65,12 @@ describe('watch routes', () => {
 
   beforeEach(async () => {
     await handle.db.delete(projects);
-    ({ ids, project } = await seedTrip(handle.db, 'local'));
+    const seeded = await seedTrip(handle.db, 'local');
     app = make();
+    const { run, runIds } = await startTestRun(app, handle.db, seeded.project.id, NOW);
+    ids = inRun(seeded.ids, runIds);
+    project = { id: seeded.project.id, rootTaskId: run.rootTaskId };
+    runId = run.id;
   });
   afterEach(async () => {
     await app.close();
@@ -155,9 +162,6 @@ describe('watch routes', () => {
     await call('POST', `/tasks/${usj}/complete`);
     expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: null });
     await call('DELETE', `/tasks/${usj}/complete`);
-    expect((await watchOf(usj)).watch).toMatchObject({ active: true });
-    await call('POST', `/tasks/${usj}/complete`);
-    await call('POST', `/projects/${project.id}/run/reset`);
     expect((await watchOf(usj)).watch).toMatchObject({ active: true });
   });
 
@@ -303,7 +307,7 @@ describe('watch routes', () => {
     expect((await osakaRow()).watchBelow).toBe(true);
     expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(true);
     expect((await call('GET', `/projects/${project.id}`)).body.watchNews).toBe(true);
-    const tree = (await call('GET', `/projects/${project.id}/tree`)).body.tasks;
+    const tree = (await call('GET', `/runs/${runId}/tree`)).body.tasks;
     expect(tree.find((t: { id: string }) => t.id === usj).watch.newCount).toBe(2);
     expect((await watchOf(usj)).watch.items.map((i: { summary: string; isNew: boolean }) => [i.summary, i.isNew])).toEqual([
       ['s1', true],
@@ -317,7 +321,8 @@ describe('watch routes', () => {
     expect((await osakaRow()).watchBelow).toBe(false);
     expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(false);
 
-    await call('DELETE', `/tasks/${usj}`);
+    // A copied run step cannot be deleted through the API; the cascade still holds.
+    await handle.db.delete(tasks).where(eq(tasks.id, usj));
     expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
     expect(await handle.db.select().from(watchItems)).toHaveLength(0);
   });

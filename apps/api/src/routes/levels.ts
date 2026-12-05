@@ -6,17 +6,18 @@ import { isPermutation, planRoute, prepList, type TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
-import { refreshProject, treeBadges, type WatchCtx } from '../services/watch-view.ts';
+import { assertWritable } from '../services/runs.ts';
+import { refreshTreeWatches, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 import {
   breadcrumb,
   costOf,
   inTree,
   loadTask,
-  projectOfTask,
   summaryOf,
   treeOfTask,
   type Loaded,
   type ProjectTree,
+  type TreeKey,
 } from '../services/tree.ts';
 
 async function level(db: Db, tree: ProjectTree, l: Loaded, ctx?: WatchCtx) {
@@ -48,13 +49,14 @@ export async function insertTask(
     .update(tasks)
     .set({ childrenVersion: sql`${tasks.childrenVersion} + 1`, completedAt: null })
     .where(eq(tasks.id, parentId))
-    .returning({ projectId: tasks.projectId });
+    .returning({ projectId: tasks.projectId, runId: tasks.runId });
   if (!parent) throw notFound('Task');
   const at = await slotFor(tx, parentId, before);
   const [row] = await tx
     .insert(tasks)
     .values({
       projectId: parent.projectId,
+      runId: parent.runId,
       parentId,
       position: at,
       name: body.name,
@@ -219,15 +221,24 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
   });
 
   route(app, owner, routes.createTask, async ({ owner, params, body }) => {
-    const projectId = await projectOfTask(db, owner, params.taskId);
+    const key = await treeOfTask(db, owner, params.taskId);
+    await assertWritable(db, key, 'edit');
+    if (body.startsAt != null) await assertWritable(db, key, 'state');
     const created = await createTask(db, params.taskId, body);
     // A new child can un-complete its ancestors (completion is derived), so re-time their watches.
-    await refreshProject(db, projectId, ctx.now());
+    await refreshTreeWatches(db, key, ctx.now());
     return created;
   });
 
   route(app, owner, routes.deleteTask, async ({ owner, params }) => {
-    const projectId = await projectOfTask(db, owner, params.taskId);
+    const { tree, task } = await loadTask(db, owner, params.taskId);
+    const key: TreeKey = { projectId: tree.projectId, runId: tree.runId };
+    await assertWritable(db, key, 'edit');
+    // A run keeps every step it was started with (they can only be skipped).
+    const copied = (l: Loaded): boolean =>
+      l.row.sourceTaskId !== null || l.node.children.some((c) => copied(tree.byId.get(c.id)!));
+    if (key.runId !== null && task.parent !== null && copied(task))
+      throw new HttpError(409, 'template_step', 'Steps copied from the project can be skipped, not deleted');
     const parentId = await db.transaction(async (tx) => {
       const [row] = await tx
         .select({ parentId: tasks.parentId })
@@ -253,13 +264,12 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
       }
       return row.parentId;
     });
-    await refreshProject(db, projectId, ctx.now());
-    const { tree, task } = await loadTask(db, owner, parentId);
-    return level(db, tree, task, ctx);
+    await refreshTreeWatches(db, key, ctx.now());
+    return loadLevel(db, owner, parentId, ctx);
   });
 
   route(app, owner, routes.reorderLevel, async ({ owner, params, body }) => {
-    await projectOfTask(db, owner, params.taskId);
+    await assertWritable(db, await treeOfTask(db, owner, params.taskId), 'edit');
     await db.transaction(async (tx) => {
       const [bumped] = await tx
         .update(tasks)
@@ -285,10 +295,12 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
   });
 
   route(app, owner, routes.moveTask, async ({ owner, params, body }) => {
+    const key = await treeOfTask(db, owner, params.taskId);
+    await assertWritable(db, key, 'edit');
     const { fromId, toId } = await db.transaction((tx) =>
       moveTask(tx, owner, params.taskId, body.parentTaskId, body.beforeTaskId),
     );
-    await refreshProject(db, await projectOfTask(db, owner, toId), ctx.now());
+    await refreshTreeWatches(db, key, ctx.now());
     return { from: await loadLevel(db, owner, fromId, ctx), to: await loadLevel(db, owner, toId, ctx) };
   });
 
@@ -317,15 +329,19 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
   });
 
   route(app, owner, routes.updatePrerequisite, async ({ owner, params, body }) => {
-    const owned = db
-      .select({ id: tasks.id })
-      .from(tasks)
+    const [hit] = await db
+      .select({ projectId: tasks.projectId, runId: tasks.runId })
+      .from(prerequisites)
+      .innerJoin(tasks, eq(tasks.id, prerequisites.taskId))
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(eq(projects.ownerId, owner));
+      .where(and(eq(prerequisites.id, params.prerequisiteId), eq(projects.ownerId, owner)));
+    if (!hit) throw notFound('Prerequisite');
+    await assertWritable(db, hit, 'edit');
+    await assertWritable(db, hit, 'state');
     const [p] = await db
       .update(prerequisites)
       .set({ doneAt: body.done ? sql`coalesce(${prerequisites.doneAt}, now())` : null })
-      .where(and(eq(prerequisites.id, params.prerequisiteId), inArray(prerequisites.taskId, owned)))
+      .where(eq(prerequisites.id, params.prerequisiteId))
       .returning();
     if (!p) throw notFound('Prerequisite');
     return { id: p.id, action: p.action, urgency: p.urgency, done: p.doneAt !== null };

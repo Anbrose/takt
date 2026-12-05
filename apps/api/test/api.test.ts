@@ -3,6 +3,7 @@ import cases from '@takt/fixtures/cases.json' with { type: 'json' };
 import { buildApp } from '../src/app.ts';
 import { openDb, type DbHandle } from '../src/db/client.ts';
 import { seedTrip } from '../src/db/seed.ts';
+import { inRun, startTestRun } from './helpers.ts';
 
 let handle: DbHandle;
 let app: ReturnType<typeof buildApp>;
@@ -31,6 +32,13 @@ async function call(method: string, url: string, payload?: unknown, owner?: stri
     headers: owner ? { 'x-test-owner': owner } : {},
   });
   return { status: res.statusCode, body: res.json() };
+}
+
+/** Starts a run of the seeded project; `rid(key)` is the run's copy of a fixture task. */
+async function startRun() {
+  const { run, runIds } = await startTestRun(app, handle.db, project.id, '2026-12-10T01:00:00.000Z');
+  const map = inRun(ids, runIds);
+  return { run, rid: (key: string) => map.get(key)! };
 }
 
 const level = (taskId: string) => call('GET', `/tasks/${taskId}/children`);
@@ -288,25 +296,26 @@ describe('plan: route + 准备清单', () => {
   });
 
   it('准备清单 order matches the prototype and shares done state with run mode', async () => {
-    const l = await level(id('osaka'));
+    const { run, rid } = await startRun();
+    const l = await level(rid('osaka'));
     // cases.prep uses `key:index` ids; map them to real prerequisite ids.
     const preId = new Map<string, string>();
     for (const c of l.body.children) {
-      const key = [...ids.entries()].find(([, v]) => v === c.id)![0];
+      const key = [...ids.keys()].find((k) => rid(k) === c.id)!;
       c.prerequisites.forEach((p: { id: string }, i: number) => preId.set(`${key}:${i}`, p.id));
     }
-    const r = await call('GET', `/tasks/${id('osaka')}/plan`);
+    const r = await call('GET', `/tasks/${rid('osaka')}/plan`);
     const want = cases.prep.find((p) => p.level === 'osaka')!.order.map((k) => preId.get(k));
     expect(r.body.prep.items.map((i: { prerequisite: { id: string } }) => i.prerequisite.id)).toEqual(want);
 
     const castleTicket = preId.get('castle:0')!;
     const done = await call('PATCH', `/prerequisites/${castleTicket}`, { done: true });
     expect(done.body).toMatchObject({ id: castleTicket, done: true });
-    expect((await call('GET', `/tasks/${id('osaka')}/plan`)).body.prep.remaining).toBe(
+    expect((await call('GET', `/tasks/${rid('osaka')}/plan`)).body.prep.remaining).toBe(
       r.body.prep.remaining - 1,
     );
-    const run = await call('GET', `/projects/${project.id}/run`);
-    expect(run.body.current.task.prerequisites[0]).toMatchObject({ id: castleTicket, done: true });
+    const detail = await call('GET', `/runs/${run.id}`);
+    expect(detail.body.state.current.task.prerequisites[0]).toMatchObject({ id: castleTicket, done: true });
 
     expect((await call('PATCH', `/prerequisites/${castleTicket}`, { done: false })).body.done).toBe(false);
   });
@@ -314,10 +323,12 @@ describe('plan: route + 准备清单', () => {
 
 describe('进行中', () => {
   it('walks the plan depth-first and crosses stages', async () => {
-    let r = await call('GET', `/projects/${project.id}/run`);
+    const { run, rid } = await startRun();
+    const state = async (res: ReturnType<typeof call>) => ({ body: (await res).body.state });
+    let r = await state(call('GET', `/runs/${run.id}`));
     expect(r.body).toMatchObject({ total: 16, index: 0, finished: false, previousTaskId: null });
     expect(r.body.current.task.name).toBe('大阪城天守阁');
-    expect(r.body.current.path).toEqual([{ id: id('osaka'), name: '大阪' }]);
+    expect(r.body.current.path).toEqual([{ id: rid('osaka'), name: '大阪' }]);
     expect(r.body.next.step.task.name).toBe('日本环球影城');
     expect(r.body.next.km).toBeCloseTo(cases.run.steps[0]!.nextKm!, 9);
     expect(r.body.later.map((s: { task: { name: string } }) => s.task.name)).toEqual([
@@ -327,40 +338,40 @@ describe('进行中', () => {
     ]);
 
     for (const key of ['castle', 'usj', 'dotonbori', 'kaiyukan', 'umeda']) {
-      r = await call('POST', `/tasks/${id(key)}/complete`);
-      expect(r.status).toBe(200);
+      const res = call('POST', `/tasks/${rid(key)}/complete`);
+      expect((await res).status).toBe(200);
+      r = await state(res);
     }
     expect(r.body.current.task.name).toBe('通天阁');
     expect(r.body.next.stage).toEqual({
-      from: { id: id('osaka'), name: '大阪' },
-      to: { id: id('tokyo'), name: '东京' },
+      from: { id: rid('osaka'), name: '大阪' },
+      to: { id: rid('tokyo'), name: '东京' },
     });
     expect(
       r.body.next.prerequisites.map((p: { prerequisite: { action: string } }) => p.prerequisite.action),
     ).toEqual(['预订东京住宿', '购买大阪→东京新干线车票', '抢购指定日期时段门票']);
 
-    r = await call('DELETE', `/tasks/${r.body.previousTaskId}/complete`);
+    r = await state(call('DELETE', `/tasks/${r.body.previousTaskId}/complete`));
     expect(r.body.current.task.name).toBe('梅田蓝天大厦空中庭园');
-
-    r = await call('POST', `/projects/${project.id}/run/reset`);
-    expect(r.body.index).toBe(0);
   });
 
   it('follows the saved order and finishes', async () => {
-    const l = await level(project.rootTaskId);
+    const { run, rid } = await startRun();
+    const l = await level(run.rootTaskId);
     const order = l.body.children.map((c: { id: string }) => c.id).reverse();
-    await call('PUT', `/tasks/${project.rootTaskId}/children/order`, { ids: order, version: l.body.version });
-    let r = await call('GET', `/projects/${project.id}/run`);
-    expect(r.body.current.task.name).toBe('大通公园');
-    for (const s of cases.run.sequence) r = await call('POST', `/tasks/${id(s)}/complete`);
-    expect(r.body).toMatchObject({ finished: true, index: 16, current: null, next: null });
+    await call('PUT', `/tasks/${run.rootTaskId}/children/order`, { ids: order, version: l.body.version });
+    let r = await call('GET', `/runs/${run.id}`);
+    expect(r.body.state.current.task.name).toBe('大通公园');
+    for (const s of cases.run.sequence) r = await call('POST', `/tasks/${rid(s)}/complete`);
+    expect(r.body.state).toMatchObject({ finished: true, index: 16, current: null, next: null });
   });
 
   it('only leaves are steps', async () => {
-    const r = await call('POST', `/tasks/${id('osaka')}/complete`);
+    const { run, rid } = await startRun();
+    const r = await call('POST', `/tasks/${rid('osaka')}/complete`);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('not_a_leaf');
-    expect((await call('POST', `/tasks/${project.rootTaskId}/complete`)).status).toBe(409);
+    expect((await call('POST', `/tasks/${run.rootTaskId}/complete`)).status).toBe(409);
   });
 });
 
@@ -377,7 +388,8 @@ describe('duration, cost, time and project settings', () => {
   });
 
   it('create and update task fields', async () => {
-    const c = await call('POST', `/tasks/${id('osaka')}/children`, {
+    const { rid } = await startRun();
+    const c = await call('POST', `/tasks/${rid('osaka')}/children`, {
       name: '超市扫货',
       durationMinutes: 40,
       cost: { amount: '300.00', currency: 'CNY' },
@@ -419,11 +431,12 @@ describe('duration, cost, time and project settings', () => {
   });
 
   it('derived completion', async () => {
-    const leaves = (await level(id('osaka'))).body.children as { id: string }[];
-    const before = await level(project.rootTaskId);
+    const { run, rid } = await startRun();
+    const leaves = (await level(rid('osaka'))).body.children as { id: string }[];
+    const before = await level(run.rootTaskId);
     expect(before.body.children[0].completed).toBe(false);
     for (const l of leaves) await call('POST', `/tasks/${l.id}/complete`);
-    const after = await level(project.rootTaskId);
+    const after = await level(run.rootTaskId);
     expect(after.body.children[0].completed).toBe(true);
     expect(after.body.children[1].completed).toBe(false);
   });
@@ -446,11 +459,12 @@ describe('duration, cost, time and project settings', () => {
   });
 
   it('timeZone change keeps instants', async () => {
-    const leaf = (await level(id('osaka'))).body.children[0].id;
+    const { rid } = await startRun();
+    const leaf = (await level(rid('osaka'))).body.children[0].id;
     const at = '2026-12-05T10:00:00+09:00';
     await call('PATCH', `/tasks/${leaf}`, { startsAt: at });
     await call('PATCH', `/projects/${project.id}`, { timeZone: 'Asia/Tokyo' });
-    const got = (await level(id('osaka'))).body.children[0];
+    const got = (await level(rid('osaka'))).body.children[0];
     expect(new Date(got.startsAt).getTime()).toBe(Date.parse(at));
   });
 });
@@ -459,7 +473,8 @@ describe('ownership & errors', () => {
   it("hides other owners' data behind 404", async () => {
     expect((await call('GET', '/projects', undefined, 'someone-else')).body.projects).toEqual([]);
     expect((await call('GET', `/tasks/${id('osaka')}/children`, undefined, 'someone-else')).status).toBe(404);
-    expect((await call('GET', `/projects/${project.id}/run`, undefined, 'someone-else')).status).toBe(404);
+    const { run } = await startRun();
+    expect((await call('GET', `/runs/${run.id}`, undefined, 'someone-else')).status).toBe(404);
     const pre = (await level(id('osaka'))).body.children[0].prerequisites[0].id;
     expect((await call('PATCH', `/prerequisites/${pre}`, { done: true }, 'someone-else')).status).toBe(404);
     expect((await call('PATCH', `/projects/${project.id}`, { name: 'x' }, 'someone-else')).status).toBe(404);

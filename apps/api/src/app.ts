@@ -9,7 +9,7 @@ import { fxRoutes } from './routes/fx.ts';
 import { levelRoutes } from './routes/levels.ts';
 import { noteRoutes } from './routes/notes.ts';
 import { projectRoutes } from './routes/projects.ts';
-import { runRoutes } from './routes/run.ts';
+import { runRoutes } from './routes/runs.ts';
 import { searchRoutes } from './routes/search.ts';
 import { MemoryAudioStore, type AudioStore } from './storage/audio-store.ts';
 import { taskRoutes } from './routes/tasks.ts';

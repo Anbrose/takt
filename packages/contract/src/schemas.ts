@@ -96,14 +96,16 @@ export const TaskSummary = z
     address: z.string(),
     lat: Lat.nullable(),
     lng: Lng.nullable(),
-    /** Leaf: done. Parent: all children done. */
+    /** Leaf: done. Parent: every child done or skipped. */
     completed: z.boolean(),
+    /** Skipped in a run (itself or an ancestor stage). Always false in a project template. */
+    skipped: z.boolean(),
     prerequisites: z.array(Prerequisite),
     childCount: z.int().min(0),
     /** Own duration (leaf only; a parent's is derived from its children). */
     durationMinutes: z.int().min(0).nullable(),
     cost: Money.nullable(),
-    /** Fixed start instant (UTC); null = follows the previous task. */
+    /** Fixed start instant (UTC); null = follows the previous task. Run tasks only. */
     startsAt: StartsAt.nullable(),
     /** Watch badge; null = not watched. Optional for older servers; the server always sends it. */
     watch: WatchBadge.nullable().optional(),
@@ -133,6 +135,8 @@ export const Project = z
     createdAt: z.iso.datetime(),
     /** Some task in the project has unseen watch news. Optional for older servers; the server always sends it. */
     watchNews: z.boolean().optional(),
+    /** Runs of this project that are not finished. */
+    activeRuns: z.int().min(0),
   })
   .meta({
     id: 'Project',
@@ -142,10 +146,11 @@ export const Project = z
 export const ProjectList = z.object({ projects: z.array(Project) }).meta({ id: 'ProjectList' });
 
 export const ProjectTree = z
-  .object({ project: Project, tasks: z.array(TreeTask) })
+  .object({ project: Project, runId: z.uuid().nullable(), tasks: z.array(TreeTask) })
   .meta({
     id: 'ProjectTree',
-    description: 'Every task of a project (root included), parent-first then by position.',
+    description:
+      'Every task of one tree (root included), parent-first then by position. runId null = the project template, else that run.',
   });
 
 export const CreateProject = z
@@ -170,6 +175,8 @@ export const DeletedProject = z.object({ id: z.uuid() }).meta({ id: 'DeletedProj
 export const Level = z
   .object({
     projectId: z.uuid(),
+    /** null = the project template, else the run this level belongs to. */
+    runId: z.uuid().nullable(),
     task: Crumb,
     /** Root first, ending with `task`. */
     breadcrumb: z.array(Crumb),
@@ -304,6 +311,7 @@ export const NextStep = z
 export const RunState = z
   .object({
     projectId: z.uuid(),
+    runId: z.uuid(),
     total: z.int().min(0),
     index: z.int().min(0),
     finished: z.boolean(),
@@ -312,7 +320,56 @@ export const RunState = z
     later: z.array(RunStep),
     previousTaskId: z.uuid().nullable(),
   })
-  .meta({ id: 'RunState', description: '进行中: current = first incomplete leaf in plan order.' });
+  .meta({
+    id: 'RunState',
+    description: '进行中: current = first leaf in run order that is neither completed nor skipped.',
+  });
+
+export const Run = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    name: z.string(),
+    /** The run's hidden root task; its children are the run's first level. */
+    rootTaskId: z.uuid(),
+    /** The run's start (its root task's startsAt). */
+    startsAt: z.iso.datetime(),
+    /** null = active. */
+    finishedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    /** Leaves completed or skipped. */
+    done: z.int().min(0),
+    /** Leaves. */
+    total: z.int().min(0),
+    /** Some task in the run has unseen watch news. */
+    watchNews: z.boolean(),
+  })
+  .meta({ id: 'Run', description: 'One execution of a project: a snapshot copy of its task tree.' });
+
+export const RunList = z
+  .object({ active: z.array(Run), finished: z.array(Run) })
+  .meta({ id: 'RunList', description: 'active by startsAt ascending, finished by finishedAt descending.' });
+
+const RunName = z.string().trim().min(1).max(80);
+
+export const StartRun = z
+  .object({ startsAt: StartsAt, name: RunName.optional() })
+  .meta({ id: 'StartRun', description: 'name defaults to the project name + the start date (M/D).' });
+
+export const StartedRun = z.object({ run: Run }).meta({ id: 'StartedRun' });
+
+export const UpdateRun = z
+  .object({ name: RunName.optional(), startsAt: StartsAt.optional(), finished: z.boolean().optional() })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Give at least one field' })
+  .meta({
+    id: 'UpdateRun',
+    description:
+      'startsAt shifts every fixed start in the run by the same amount. finished true ends the run, false reopens it.',
+  });
+
+export const RunDetail = z.object({ run: Run, state: RunState }).meta({ id: 'RunDetail' });
+
+export const DeletedRun = z.object({ id: z.uuid() }).meta({ id: 'DeletedRun' });
 
 // Notes (录音笔记): recording, on-device transcript, task-chain extraction.
 const Ms = z.int().min(0);
@@ -473,6 +530,7 @@ export const ApiError = z
 export const ProjectParams = z.object({ projectId: z.uuid() });
 export const FxQuery = z.object({ base: z.string().regex(/^[A-Z]{3}$/) });
 export const TaskParams = z.object({ taskId: z.uuid() });
+export const RunParams = z.object({ runId: z.uuid() });
 export const PrerequisiteParams = z.object({ prerequisiteId: z.uuid() });
 export const PlanQuery = z.object({
   scope: z

@@ -5,7 +5,7 @@ import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { projects, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
 import { isWindowOpen, keepEarlier, monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
-import { loadTask, loadTree, type ProjectTree } from './tree.ts';
+import { inTree, loadTask, loadTree, type ProjectTree, type TreeKey } from './tree.ts';
 
 export interface WatchLimits {
   /** Watches enabled at once per owner. */
@@ -46,17 +46,17 @@ export async function refreshNextCheck(db: Db, taskId: string, now: Date): Promi
   if (hit) await refreshTree(db, await loadTree(db, hit), now, [taskId]);
 }
 
-/** refreshNextCheck for every watched task of a project (completion is derived, so one change can move many). */
-export async function refreshProject(db: Db, projectId: string, now: Date): Promise<void> {
+/** refreshNextCheck for every watched task of one tree (completion is derived, so one change can move many). */
+export async function refreshTreeWatches(db: Db, key: TreeKey, now: Date): Promise<void> {
   const watched = await db
     .select({ taskId: taskWatches.taskId })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
-    .where(eq(tasks.projectId, projectId));
+    .where(inTree(key));
   if (watched.length === 0) return;
   await refreshTree(
     db,
-    await loadTree(db, { projectId, runId: null }),
+    await loadTree(db, key),
     now,
     watched.map((w) => w.taskId),
   );
@@ -110,10 +110,10 @@ export async function badgesFor(
   return out;
 }
 
-/** Ids of the owner's projects with unseen watch news. */
-export async function projectsWithNews(db: Db, owner: string): Promise<Set<string>> {
-  const rows = await db
-    .selectDistinct({ projectId: tasks.projectId })
+/** Unseen, visible watch items of the owner's tasks. */
+const unseenNews = (db: Db, owner: string) =>
+  db
+    .selectDistinct({ projectId: tasks.projectId, runId: tasks.runId })
     .from(watchItems)
     .innerJoin(taskWatches, eq(taskWatches.taskId, watchItems.taskId))
     .innerJoin(tasks, eq(tasks.id, watchItems.taskId))
@@ -125,7 +125,15 @@ export async function projectsWithNews(db: Db, owner: string): Promise<Set<strin
         gt(watchItems.foundAt, taskWatches.lastViewedAt),
       ),
     );
-  return new Set(rows.map((r) => r.projectId));
+
+/** Ids of the owner's projects with unseen watch news. */
+export async function projectsWithNews(db: Db, owner: string): Promise<Set<string>> {
+  return new Set((await unseenNews(db, owner)).map((r) => r.projectId));
+}
+
+/** Ids of the owner's runs with unseen watch news. */
+export async function runsWithNews(db: Db, owner: string): Promise<Set<string>> {
+  return new Set((await unseenNews(db, owner)).flatMap((r) => (r.runId ? [r.runId] : [])));
 }
 
 /** The WatchView of a task the owner may access (404 otherwise). */

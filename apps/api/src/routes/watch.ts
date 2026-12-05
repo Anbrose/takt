@@ -4,6 +4,7 @@ import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
 import { projects, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
+import { assertWritable } from '../services/runs.ts';
 import { loadTask, loadTree } from '../services/tree.ts';
 import { isWindowOpen, keepEarlier, nextCheckAt } from '../services/watch-rules.ts';
 import type { WatchAppCtx } from '../services/watch-tick.ts';
@@ -63,7 +64,10 @@ export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, {
   route(app, owner, routes.getWatch, async ({ owner, params }) => view(owner, params.taskId));
 
   route(app, owner, routes.putWatch, async ({ owner, params, body }) => {
-    const { task } = await loadTask(db, owner, params.taskId);
+    const { tree, task } = await loadTask(db, owner, params.taskId);
+    const key = { projectId: tree.projectId, runId: tree.runId };
+    await assertWritable(db, key, 'edit');
+    await assertWritable(db, key, 'state');
     if (task.parent === null) throw new HttpError(409, 'root_task', 'The project root cannot be watched');
     const t = now();
     // A start in the past gives nothing to watch: same signal as no start.

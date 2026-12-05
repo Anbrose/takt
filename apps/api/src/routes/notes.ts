@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { routes, type ImportedStep as ImportedStepSchema } from '@takt/contract';
 import type { Db } from '../db/client.ts';
 import { insertTask, loadLevel } from './levels.ts';
-import { refreshProject } from '../services/watch-view.ts';
+import { refreshTreeWatches } from '../services/watch-view.ts';
 import { llmUsage, noteSegments, notes } from '../db/schema.ts';
 import { chunkLines, type DraftChain, type ExtractLimits, type Extractor } from '../llm/extractor.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
@@ -341,7 +341,7 @@ export function noteRoutes(
         .returning();
       return { level: await loadLevel(tx, owner, body.parentTaskId), note: updated! };
     });
-    await refreshProject(db, result.level.projectId, new Date());
+    await refreshTreeWatches(db, { projectId: result.level.projectId, runId: result.level.runId }, new Date());
     return { level: result.level, note: toNote(result.note, await loadSegments(db, result.note.id)) };
   });
 }

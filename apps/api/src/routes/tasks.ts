@@ -4,12 +4,16 @@ import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
 import { tasks } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
+import { assertWritable } from '../services/runs.ts';
 import { loadTask, summaryOf } from '../services/tree.ts';
 import { refreshNextCheck, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 
 export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
   route(app, owner, routes.updateTask, async ({ owner, params, body }) => {
-    const { task } = await loadTask(db, owner, params.taskId);
+    const { tree, task } = await loadTask(db, owner, params.taskId);
+    const key = { projectId: tree.projectId, runId: tree.runId };
+    await assertWritable(db, key, 'edit');
+    if (body.startsAt != null) await assertWritable(db, key, 'state');
     if (task.parent === null) {
       throw new HttpError(409, 'root_task', 'The project root cannot be edited; rename the project instead');
     }
@@ -33,7 +37,7 @@ export function taskRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ct
     if (body.startsAt !== undefined) set.startsAt = body.startsAt ? new Date(body.startsAt) : null;
     if (Object.keys(set).length > 0) await db.update(tasks).set(set).where(eq(tasks.id, task.row.id));
     if (body.startsAt !== undefined) await refreshNextCheck(db, task.row.id, ctx.now());
-    const { tree, task: after } = await loadTask(db, owner, params.taskId);
-    return summaryOf(after, await treeBadges(db, tree, ctx));
+    const { tree: afterTree, task: after } = await loadTask(db, owner, params.taskId);
+    return summaryOf(after, await treeBadges(db, afterTree, ctx));
   });
 }

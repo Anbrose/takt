@@ -138,7 +138,7 @@ export function summaryOf(l: Loaded, badges: Map<string, z.infer<typeof WatchBad
 
 export type ProjectRow = typeof projects.$inferSelect;
 
-export function projectOut(p: ProjectRow, rootTaskId: string, watchNews = false) {
+export function projectOut(p: ProjectRow, rootTaskId: string, watchNews = false, activeRuns = 0) {
   return {
     id: p.id,
     name: p.name,
@@ -147,6 +147,7 @@ export function projectOut(p: ProjectRow, rootTaskId: string, watchNews = false)
     timeZone: p.timeZone,
     createdAt: p.createdAt.toISOString(),
     watchNews,
+    activeRuns,
   };
 }
 
