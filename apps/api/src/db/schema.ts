@@ -42,6 +42,21 @@ export const projects = pgTable(
   (t) => [index('projects_owner_idx').on(t.ownerId, t.createdAt)],
 );
 
+/** A snapshot execution of a project: its task tree is copied into `tasks` tagged with this run's id. */
+export const runs = pgTable(
+  'runs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('runs_project_idx').on(t.projectId, t.createdAt)],
+);
+
 /**
  * Adjacency-list tree. Each project has exactly one root task (parent_id null) whose children
  * are the first visible level. Sibling order = `position` (0..n-1), rewritten in full on save.
@@ -54,6 +69,10 @@ export const tasks = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     parentId: uuid('parent_id').references((): AnyPgColumn => tasks.id, { onDelete: 'cascade' }),
+    /** Null for the project's template tree; set for a task copied into a run. */
+    runId: uuid('run_id').references(() => runs.id, { onDelete: 'cascade' }),
+    /** The template task a run task was copied from (no FK: the template may change or lose it). */
+    sourceTaskId: uuid('source_task_id'),
     position: integer().notNull(),
     name: text().notNull(),
     short: text().notNull(),
@@ -68,6 +87,7 @@ export const tasks = pgTable(
     costCurrency: text('cost_currency'),
     startsAt: timestamp('starts_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    skippedAt: timestamp('skipped_at', { withTimezone: true }),
     /** Optimistic-concurrency version of this task's child list (membership + order). */
     childrenVersion: integer('children_version').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -75,9 +95,13 @@ export const tasks = pgTable(
   (t) => [
     index('tasks_parent_idx').on(t.parentId, t.position),
     index('tasks_project_idx').on(t.projectId),
-    uniqueIndex('tasks_one_root_per_project')
+    index('tasks_run_idx').on(t.runId),
+    uniqueIndex('tasks_one_template_root')
       .on(t.projectId)
-      .where(sql`${t.parentId} is null`),
+      .where(sql`${t.parentId} is null and ${t.runId} is null`),
+    uniqueIndex('tasks_one_run_root')
+      .on(t.runId)
+      .where(sql`${t.parentId} is null and ${t.runId} is not null`),
     check('tasks_geo_pair', sql`(${t.lat} is null) = (${t.lng} is null)`),
     check('tasks_duration_nonneg', sql`${t.durationMinutes} is null or ${t.durationMinutes} >= 0`),
     check(
