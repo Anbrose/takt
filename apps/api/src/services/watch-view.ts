@@ -1,10 +1,10 @@
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { WatchBadge, WatchView } from '@takt/contract';
 import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
-import { projects, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
-import { isWindowOpen, keepEarlier, monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
+import { projects, runs, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
+import { isDone, isWindowOpen, keepEarlier, monthOf, nextCheckAt, presetKeywords } from './watch-rules.ts';
 import { inTree, loadTask, loadTree, type ProjectTree, type TreeKey } from './tree.ts';
 
 export interface WatchLimits {
@@ -36,7 +36,17 @@ export async function isPaused(
   return !!u && (u.searches >= limits.monthlySearches || u.llmCalls >= limits.monthlyLlmCalls);
 }
 
-/** Writes the watch's `next_check_at` from the task's current startsAt / completion. No-op without a watch. */
+/** The run of `key` is finished (a template tree never is). */
+async function isFinished(db: Db, key: TreeKey): Promise<boolean> {
+  if (key.runId === null) return false;
+  const [r] = await db.select({ finishedAt: runs.finishedAt }).from(runs).where(eq(runs.id, key.runId));
+  return !!r?.finishedAt;
+}
+
+/**
+ * Writes the watch's `next_check_at` from the task's current startsAt / completion / skip and its
+ * run's finish. No-op without a watch.
+ */
 export async function refreshNextCheck(db: Db, taskId: string, now: Date): Promise<void> {
   const [hit] = await db
     .select({ projectId: tasks.projectId, runId: tasks.runId })
@@ -64,10 +74,12 @@ export async function refreshTreeWatches(db: Db, key: TreeKey, now: Date): Promi
 
 async function refreshTree(db: Db, tree: ProjectTree, now: Date, taskIds: string[]) {
   const rows = await db.select().from(taskWatches).where(inArray(taskWatches.taskId, taskIds));
+  // A finished run checks nothing; reopening it reschedules from scratch.
+  const finished = await isFinished(db, tree);
   for (const w of rows) {
     const l = tree.byId.get(w.taskId);
     if (!l) continue;
-    const next = keepEarlier(now, l.row.startsAt, w.lead, l.node.completed, w.nextCheckAt);
+    const next = keepEarlier(now, l.row.startsAt, w.lead, finished || isDone(l), w.nextCheckAt);
     if ((next?.getTime() ?? null) !== (w.nextCheckAt?.getTime() ?? null)) {
       await db.update(taskWatches).set({ nextCheckAt: next }).where(eq(taskWatches.taskId, w.taskId));
     }
@@ -110,30 +122,32 @@ export async function badgesFor(
   return out;
 }
 
-/** Unseen, visible watch items of the owner's tasks. */
+/** Unseen, visible watch items of the owner's active runs (a finished run's items stay readable, unlit). */
 const unseenNews = (db: Db, owner: string) =>
   db
-    .selectDistinct({ projectId: tasks.projectId, runId: tasks.runId })
+    .selectDistinct({ projectId: tasks.projectId, runId: runs.id })
     .from(watchItems)
     .innerJoin(taskWatches, eq(taskWatches.taskId, watchItems.taskId))
     .innerJoin(tasks, eq(tasks.id, watchItems.taskId))
+    .innerJoin(runs, eq(runs.id, tasks.runId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(
       and(
         eq(projects.ownerId, owner),
+        isNull(runs.finishedAt),
         eq(watchItems.hidden, false),
         gt(watchItems.foundAt, taskWatches.lastViewedAt),
       ),
     );
 
-/** Ids of the owner's projects with unseen watch news. */
+/** Ids of the owner's projects with unseen watch news in an active run. */
 export async function projectsWithNews(db: Db, owner: string): Promise<Set<string>> {
   return new Set((await unseenNews(db, owner)).map((r) => r.projectId));
 }
 
-/** Ids of the owner's runs with unseen watch news. */
+/** Ids of the owner's active runs with unseen watch news. */
 export async function runsWithNews(db: Db, owner: string): Promise<Set<string>> {
-  return new Set((await unseenNews(db, owner)).flatMap((r) => (r.runId ? [r.runId] : [])));
+  return new Set((await unseenNews(db, owner)).map((r) => r.runId));
 }
 
 /** The WatchView of a task the owner may access (404 otherwise). */
@@ -144,7 +158,7 @@ export async function watchView(
   now: Date,
   limits: WatchLimits = defaultWatchLimits(),
 ): Promise<z.input<typeof WatchView>> {
-  const { task } = await loadTask(db, owner, taskId);
+  const { tree, task } = await loadTask(db, owner, taskId);
   const presets = presetKeywords(task);
   const [w] = await db.select().from(taskWatches).where(eq(taskWatches.taskId, taskId));
   if (!w) return { watch: null, presetKeywords: presets };
@@ -158,7 +172,7 @@ export async function watchView(
       lead: w.lead,
       keywords: w.keywords,
       active:
-        nextCheckAt(now, task.row.startsAt, w.lead, task.node.completed) !== null &&
+        nextCheckAt(now, task.row.startsAt, w.lead, isDone(task) || (await isFinished(db, tree))) !== null &&
         isWindowOpen(now, task.row.startsAt!, w.lead) &&
         w.nextCheckAt !== null,
       paused: await isPaused(db, owner, now, limits),

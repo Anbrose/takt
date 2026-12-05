@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type DbHandle } from '../src/db/client.ts';
 import { buildApp } from '../src/app.ts';
-import { taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
+import { runs, taskWatches, tasks, watchItems, watchUsage } from '../src/db/schema.ts';
 import { seedTrip } from '../src/db/seed.ts';
 import { runTick } from '../src/services/watch-tick.ts';
 import { nextCheckAt } from '../src/services/watch-rules.ts';
@@ -31,6 +31,8 @@ let app: ReturnType<typeof buildApp>;
 let ids: Map<string, string>;
 let clock: Date;
 let runRoot: string;
+let runId: string;
+let projectId: string;
 const id = (key: string) => ids.get(key)!;
 
 beforeEach(async () => {
@@ -49,6 +51,8 @@ beforeEach(async () => {
   const { run, runIds } = await startTestRun(app, handle.db, seeded.project.id, NOW);
   ids = inRun(seeded.ids, runIds);
   runRoot = run.rootTaskId;
+  runId = run.id;
+  projectId = seeded.project.id;
 });
 afterEach(async () => {
   await app.close();
@@ -410,6 +414,47 @@ describe('runTick', () => {
     await watch('castle', ['大阪']);
     await call('POST', `/tasks/${id('castle')}/complete`);
     await due('castle');
+    const p = providers();
+    expect(await tick(p)).toEqual({ checked: 0, skipped: 0 });
+    expect(p.searcher.calls).toHaveLength(0);
+  });
+
+  it('does not select skipped steps', async () => {
+    await watch('usj', ['大阪']);
+    await call('POST', `/tasks/${id('usj')}/skip`);
+    await watch('castle', ['大阪']);
+    await call('POST', `/tasks/${id('osaka')}/skip`);
+    await due('usj');
+    await due('castle');
+    const p = providers();
+    expect(await tick(p)).toEqual({ checked: 0, skipped: 0 });
+    expect(p.searcher.calls).toHaveLength(0);
+  });
+
+  it('finished run is not checked', async () => {
+    await watch('usj', ['大阪']);
+    expect((await call('PATCH', `/runs/${runId}`, { finished: true })).status).toBe(200);
+    // Even with a check left over, a finished run is never scanned.
+    await due('usj');
+    const p = providers();
+    expect(await tick(p)).toEqual({ checked: 0, skipped: 0 });
+    expect(p.searcher.calls).toHaveLength(0);
+    expect((await watchRow('usj')).lastCheckedAt).toBeNull();
+
+    await call('PATCH', `/runs/${runId}`, { finished: false });
+    await due('usj');
+    expect(await tick(providers())).toEqual({ checked: 1, skipped: 0 });
+  });
+
+  it('project delete leaves no orphans', async () => {
+    await watch('usj', ['大阪']);
+    await tick(providers());
+    expect(await itemsOf('usj')).toHaveLength(2);
+    expect((await call('DELETE', `/projects/${projectId}`)).status).toBe(200);
+    expect(await handle.db.select().from(runs)).toHaveLength(0);
+    expect(await handle.db.select().from(tasks)).toHaveLength(0);
+    expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
+    expect(await handle.db.select().from(watchItems)).toHaveLength(0);
     const p = providers();
     expect(await tick(p)).toEqual({ checked: 0, skipped: 0 });
     expect(p.searcher.calls).toHaveLength(0);

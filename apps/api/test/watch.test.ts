@@ -53,6 +53,8 @@ describe('watch routes', () => {
   /** The template's id, with the run's root: watches live on run tasks. */
   let project: { id: string; rootTaskId: string };
   let runId: string;
+  /** Fixture key → template task id. */
+  let tplIds: Map<string, string>;
   const id = (key: string) => ids.get(key)!;
 
   const make = (maxActive = 20) =>
@@ -69,6 +71,7 @@ describe('watch routes', () => {
     app = make();
     const { run, runIds } = await startTestRun(app, handle.db, seeded.project.id, NOW);
     ids = inRun(seeded.ids, runIds);
+    tplIds = seeded.ids;
     project = { id: seeded.project.id, rootTaskId: run.rootTaskId };
     runId = run.id;
   });
@@ -321,10 +324,123 @@ describe('watch routes', () => {
     expect((await osakaRow()).watchBelow).toBe(false);
     expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(false);
 
+    // Completing the watched step stops it; reopening it resumes.
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
+    expect((await watchOf(usj)).watch.active).toBe(true);
+    await call('POST', `/tasks/${usj}/complete`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: null });
+    await call('DELETE', `/tasks/${usj}/complete`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: expect.any(String) });
+
     // A copied run step cannot be deleted through the API; the cascade still holds.
     await handle.db.delete(tasks).where(eq(tasks.id, usj));
     expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
     expect(await handle.db.select().from(watchItems)).toHaveLength(0);
+  });
+
+  it('template task cannot be watched', async () => {
+    const res = await call('PUT', `/tasks/${tplIds.get('usj')}/watch`, { lead: '1d', keywords: [] });
+    expect(res).toMatchObject({ status: 409, body: { error: 'template_only_in_run' } });
+    expect(await handle.db.select().from(taskWatches)).toHaveLength(0);
+  });
+
+  it('skipping a watched step stops it', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: NOW.toISOString() });
+
+    expect((await call('POST', `/tasks/${usj}/skip`)).status).toBe(200);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: null });
+    await call('DELETE', `/tasks/${usj}/skip`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: expect.any(String) });
+
+    // Skipping the stage above skips the step too.
+    await call('POST', `/tasks/${id('osaka')}/skip`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: false, nextCheckAt: null });
+    await call('DELETE', `/tasks/${id('osaka')}/skip`);
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: expect.any(String) });
+
+    // A skipped step's watch does not use up the cap.
+    await app.close();
+    app = make(1);
+    await call('POST', `/tasks/${usj}/skip`);
+    await startAt(id('castle'), new Date(NOW.getTime() + 2 * DAY));
+    expect((await call('PUT', `/tasks/${id('castle')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+  });
+
+  it('retime recomputes next check', async () => {
+    const usj = id('usj');
+    const starts = new Date(NOW.getTime() + 3 * DAY);
+    await startAt(usj, starts);
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1h', keywords: ['大阪'] });
+    expect((await watchOf(usj)).watch.nextCheckAt).toBe(new Date(starts.getTime() - 3_600_000).toISOString());
+
+    // The run starts a day later: the fixed step moves with it, and so does its check.
+    const res = await call('PATCH', `/runs/${runId}`, { startsAt: new Date(NOW.getTime() + DAY).toISOString() });
+    expect(res.status).toBe(200);
+    const moved = new Date(starts.getTime() + DAY);
+    const [row] = await handle.db.select().from(tasks).where(eq(tasks.id, usj));
+    expect(row!.startsAt).toEqual(moved);
+    expect((await watchOf(usj)).watch.nextCheckAt).toBe(new Date(moved.getTime() - 3_600_000).toISOString());
+  });
+
+  it('lights only the run with unseen news, and only while it is active', async () => {
+    const usj = id('usj');
+    await startAt(usj, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1m', keywords: ['大阪'] });
+    await handle.db
+      .update(taskWatches)
+      .set({ lastViewedAt: new Date(NOW.getTime() - DAY) })
+      .where(eq(taskWatches.taskId, usj));
+    await handle.db.insert(watchItems).values({
+      taskId: usj,
+      keyword: '大阪',
+      summary: 's',
+      url: 'https://x.test/1',
+      source: 'x.test',
+      foundAt: NOW,
+    });
+    const sibling = (await startTestRun(app, handle.db, project.id, NOW)).run.id;
+
+    const news = async () => {
+      const list = (await call('GET', `/projects/${project.id}/runs`)).body;
+      const all = [...list.active, ...list.finished] as { id: string; watchNews: boolean }[];
+      return Object.fromEntries(all.map((r) => [r.id === runId ? 'run' : 'sibling', r.watchNews]));
+    };
+    expect(await news()).toEqual({ run: true, sibling: false });
+    expect((await call('GET', `/runs/${runId}`)).body.run.watchNews).toBe(true);
+    expect((await call('GET', `/runs/${sibling}`)).body.run.watchNews).toBe(false);
+    expect((await call('GET', `/projects/${project.id}`)).body.watchNews).toBe(true);
+
+    // Finished: no dot anywhere, items still readable, nothing scheduled.
+    expect((await call('PATCH', `/runs/${runId}`, { finished: true })).status).toBe(200);
+    expect(await news()).toEqual({ run: false, sibling: false });
+    expect((await call('GET', `/runs/${runId}`)).body.run.watchNews).toBe(false);
+    expect((await call('GET', `/projects/${project.id}`)).body.watchNews).toBe(false);
+    expect((await call('GET', '/projects')).body.projects[0].watchNews).toBe(false);
+    const view = (await watchOf(usj)).watch;
+    expect(view).toMatchObject({ active: false, nextCheckAt: null });
+    expect(view.items.map((i: { summary: string; isNew: boolean }) => [i.summary, i.isNew])).toEqual([['s', true]]);
+
+    // Reopened: the dot and the schedule come back.
+    await call('PATCH', `/runs/${runId}`, { finished: false });
+    expect(await news()).toEqual({ run: true, sibling: false });
+    expect((await watchOf(usj)).watch).toMatchObject({ active: true, nextCheckAt: expect.any(String) });
+  });
+
+  it('a finished run\'s watches do not use up the cap', async () => {
+    await app.close();
+    app = make(1);
+    const starts = new Date(NOW.getTime() + 2 * DAY);
+    await startAt(id('usj'), starts);
+    expect((await call('PUT', `/tasks/${id('usj')}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
+    const other = await startTestRun(app, handle.db, project.id, NOW);
+    const usj2 = other.runIds.get(tplIds.get('usj')!)!;
+    await startAt(usj2, starts);
+    expect((await call('PUT', `/tasks/${usj2}/watch`, { lead: '1d', keywords: [] })).body.error).toBe('watch_limit');
+    await call('PATCH', `/runs/${runId}`, { finished: true });
+    expect((await call('PUT', `/tasks/${usj2}/watch`, { lead: '1d', keywords: [] })).status).toBe(200);
   });
 
   it('reports paused when the monthly budget is spent; DELETE stops watching', async () => {

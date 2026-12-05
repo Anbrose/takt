@@ -261,7 +261,9 @@ export async function updateRun(
         .where(and(eq(tasks.runId, runId), isNotNull(tasks.startsAt)));
     }
   });
-  if (body.startsAt !== undefined) await refreshTreeWatches(db, runKey(row), now);
+  // A retime moves every check; finishing stops them and reopening reschedules.
+  if (body.startsAt !== undefined || body.finished !== undefined)
+    await refreshTreeWatches(db, runKey(row), now);
 }
 
 /** Runs of a project, oldest first (callers split and sort). */

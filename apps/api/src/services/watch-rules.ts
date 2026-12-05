@@ -3,6 +3,9 @@ import type { WatchLead as WatchLeadSchema } from '@takt/contract';
 import type { TaskNode } from '@takt/core';
 import type { Loaded } from './tree.ts';
 
+/** Scheduling treats a skipped step (or one below a skipped stage) like a completed one. */
+export const isDone = (l: Loaded) => l.node.completed || l.node.skipped;
+
 type WatchLead = z.infer<typeof WatchLeadSchema>;
 
 const HOUR = 3_600_000;
@@ -10,14 +13,12 @@ const DAY = 24 * HOUR;
 
 export const LEAD_MS: Record<WatchLead, number> = { '1h': HOUR, '1d': DAY, '1m': 30 * DAY };
 
-/** When to check next: null if there is nothing left to watch, else the start of the window or the next poll. */
-export function nextCheckAt(
-  now: Date,
-  startsAt: Date | null,
-  lead: WatchLead,
-  completed: boolean,
-): Date | null {
-  if (!startsAt || completed || startsAt <= now) return null;
+/**
+ * When to check next: null if there is nothing left to watch, else the start of the window or the next
+ * poll. `done` = the step is completed or skipped, or its run is finished.
+ */
+export function nextCheckAt(now: Date, startsAt: Date | null, lead: WatchLead, done: boolean): Date | null {
+  if (!startsAt || done || startsAt <= now) return null;
   const opens = startsAt.getTime() - LEAD_MS[lead];
   if (now.getTime() < opens) return new Date(opens);
   const left = startsAt.getTime() - now.getTime();
@@ -39,10 +40,10 @@ export function keepEarlier(
   now: Date,
   startsAt: Date | null,
   lead: WatchLead,
-  completed: boolean,
+  done: boolean,
   existing: Date | null,
 ): Date | null {
-  const computed = nextCheckAt(now, startsAt, lead, completed);
+  const computed = nextCheckAt(now, startsAt, lead, done);
   if (computed === null || existing === null || !isWindowOpen(now, startsAt!, lead)) return computed;
   return existing < computed ? existing : computed;
 }

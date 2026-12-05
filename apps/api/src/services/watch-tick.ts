@@ -1,10 +1,10 @@
-import { and, asc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { projects, searchCache, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
+import { projects, runs, searchCache, taskWatches, tasks, watchItems, watchUsage } from '../db/schema.ts';
 import type { SearchHit, Searcher } from '../watch/search.ts';
 import type { Summarizer } from '../watch/summarizer.ts';
 import type { Weather } from '../watch/weather.ts';
-import { cacheKey, countryOfTimeZone, monthOf, nextCheckAt, weatherInRange } from './watch-rules.ts';
+import { cacheKey, countryOfTimeZone, isDone, monthOf, nextCheckAt, weatherInRange } from './watch-rules.ts';
 import { isPaused, type WatchCtx, type WatchLimits } from './watch-view.ts';
 import { loadTree, type ProjectTree } from './tree.ts';
 
@@ -89,7 +89,8 @@ function localTime(d: Date, timeZone: string): string {
 }
 
 /**
- * One scheduler pass: checks due, upcoming, unfinished watched tasks (oldest due first).
+ * One scheduler pass: checks due, upcoming watched steps that are neither completed nor skipped, in
+ * active runs only (oldest due first).
  * Cost order: shared 1 h search cache before any search, monthly caps before every paid call,
  * and the LLM only when there are URLs this task has not stored yet.
  */
@@ -118,8 +119,9 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
     })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .innerJoin(runs, eq(runs.id, tasks.runId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(lte(taskWatches.nextCheckAt, now), gt(tasks.startsAt, now)))
+    .where(and(lte(taskWatches.nextCheckAt, now), gt(tasks.startsAt, now), isNull(runs.finishedAt)))
     .orderBy(asc(taskWatches.nextCheckAt), asc(taskWatches.taskId));
 
   const trees = new Map<string, ProjectTree>();
@@ -132,9 +134,9 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
       const treeId = `${w.projectId}/${w.runId}`;
       let tree = trees.get(treeId);
       if (!tree) trees.set(treeId, (tree = await loadTree(db, { projectId: w.projectId, runId: w.runId })));
-      // Completion is derived from the tree, so it cannot be filtered in SQL.
+      // Completion and skip are derived from the tree, so they cannot be filtered in SQL.
       const l = tree.byId.get(w.taskId);
-      if (!l || l.node.completed) continue;
+      if (!l || isDone(l)) continue;
       if (await isPaused(db, w.owner, now, limits)) {
         skipped++;
         continue;

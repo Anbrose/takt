@@ -1,16 +1,16 @@
-import { and, eq, gt, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
-import { projects, taskWatches, tasks, watchItems } from '../db/schema.ts';
+import { projects, runs, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
 import { assertWritable } from '../services/runs.ts';
 import { loadTask, loadTree } from '../services/tree.ts';
-import { isWindowOpen, keepEarlier, nextCheckAt } from '../services/watch-rules.ts';
+import { isDone, isWindowOpen, keepEarlier, nextCheckAt } from '../services/watch-rules.ts';
 import type { WatchAppCtx } from '../services/watch-tick.ts';
 import { watchView } from '../services/watch-view.ts';
 
-/** The owner's other watches that are active now: future startsAt and not (derived) completed. */
+/** The owner's other watches that are active now: in an active run, future startsAt, not (derived) done. */
 async function activeOthers(db: Db, owner: string, taskId: string, now: Date): Promise<number> {
   const rows = await db
     .select({
@@ -21,8 +21,16 @@ async function activeOthers(db: Db, owner: string, taskId: string, now: Date): P
     })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+    .innerJoin(runs, eq(runs.id, tasks.runId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(eq(projects.ownerId, owner), ne(taskWatches.taskId, taskId), gt(tasks.startsAt, now)));
+    .where(
+      and(
+        eq(projects.ownerId, owner),
+        ne(taskWatches.taskId, taskId),
+        gt(tasks.startsAt, now),
+        isNull(runs.finishedAt),
+      ),
+    );
   let n = 0;
   const treeId = (r: { projectId: string; runId: string | null }) => `${r.projectId}/${r.runId}`;
   const keys = new Map(rows.map((r) => [treeId(r), { projectId: r.projectId, runId: r.runId }]));
@@ -30,7 +38,7 @@ async function activeOthers(db: Db, owner: string, taskId: string, now: Date): P
     const tree = await loadTree(db, key);
     for (const r of rows) {
       const l = treeId(r) === id ? tree.byId.get(r.taskId) : undefined;
-      if (l && nextCheckAt(now, l.row.startsAt, r.lead, l.node.completed) !== null) n++;
+      if (l && nextCheckAt(now, l.row.startsAt, r.lead, isDone(l)) !== null) n++;
     }
   }
   return n;
@@ -45,17 +53,17 @@ function putNextCheck(
   startsAt: Date,
   lead: (typeof taskWatches.$inferSelect)['lead'],
   keywords: string[],
-  completed: boolean,
+  done: boolean,
   existing: typeof taskWatches.$inferSelect | undefined,
 ): Date | null {
-  if (nextCheckAt(now, startsAt, lead, completed) === null) return null;
+  if (nextCheckAt(now, startsAt, lead, done) === null) return null;
   const changed =
     !existing ||
     existing.lastCheckedAt === null ||
     existing.lead !== lead ||
     existing.keywords.join('\u0000') !== keywords.join('\u0000');
   if (changed && isWindowOpen(now, startsAt, lead)) return now;
-  return keepEarlier(now, startsAt, lead, completed, existing?.nextCheckAt ?? null);
+  return keepEarlier(now, startsAt, lead, done, existing?.nextCheckAt ?? null);
 }
 
 export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchAppCtx) {
@@ -75,7 +83,7 @@ export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, {
       throw new HttpError(409, 'no_starts_at', 'Set a future start time before watching');
     const keywords = [...new Set(body.keywords)];
     const [existing] = await db.select().from(taskWatches).where(eq(taskWatches.taskId, task.row.id));
-    const next = putNextCheck(t, task.row.startsAt, body.lead, keywords, task.node.completed, existing);
+    const next = putNextCheck(t, task.row.startsAt, body.lead, keywords, isDone(task), existing);
     await db.transaction(async (tx) => {
       // Serialize enables per owner so two concurrent PUTs cannot both slip under the cap.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'watch:' + owner}))`);
