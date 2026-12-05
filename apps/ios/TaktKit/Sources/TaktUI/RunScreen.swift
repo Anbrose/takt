@@ -15,6 +15,9 @@ public struct RunScreen: View {
     /// Resting heights of each step's card as current and as next, measured on hidden copies (never on the cards
     /// being animated), so every target position is known before anything moves.
     @State private var heights: [TimelineLayout.HeightKey: CGFloat] = [:]
+    /// The last layout whose heights were all known, held while a step that just became current or next is still
+    /// being measured (e.g. one added in 编辑), so the timeline never empties and refills within a frame.
+    @State private var lastReady: TimelineLayout?
 
     public init(model: RunModel, projectName: String, onBack: @escaping () -> Void, onEdit: @escaping (Run) -> Void) {
         self.model = model
@@ -94,14 +97,16 @@ public struct RunScreen: View {
 
     private var timeline: some View {
         let steps = model.steps
-        let layout = TimelineLayout(steps: steps, finished: model.isFinished, heights: heights)
+        let fresh = TimelineLayout(steps: steps, finished: model.isFinished, heights: heights)
+        let layout = fresh.held(lastReady)
         let legText = model.leg.flatMap(Self.legText)
         let layer = ZStack(alignment: .topLeading) {
             Rail(done: layout.railDone)
             FlowLink(reduce: reduce, paused: !layout.linkShown)
                 .offset(x: TimelineLayout.railX - 6, y: layout.linkTop)
                 .opacity(layout.linkShown ? 1 : 0)
-            // Until the resting heights are in, nothing shows (so nothing slides in from a guessed place).
+            // Until the resting heights are first in, nothing shows (so nothing slides in from a guessed place);
+            // after that the last measured layout stays put until the new heights arrive.
             ForEach(layout.ready ? layout.items : []) { item in
                 TimelineItem(
                     item: item, time: model.timeText(item.step, among: steps), leg: item.role == .next ? legText : nil,
@@ -112,7 +117,8 @@ public struct RunScreen: View {
                 .scaleEffect(reduce ? 1 : item.scale, anchor: UnitPoint(x: 20 / 358, y: 0))
                 .offset(y: item.y)
                 .opacity(item.opacity)
-                .allowsHitTesting(item.role == .current)
+                // A held layout's buttons would act on a different current step.
+                .allowsHitTesting(item.role == .current && fresh.ready)
                 .accessibilityHidden(item.opacity == 0)
                 .padding(.horizontal, Metrics.gutter)
             }
@@ -135,6 +141,7 @@ public struct RunScreen: View {
         // Each change of the run moves everything at once, along one curve; heights measured after it follow
         // on the same curve, from wherever they are.
         .animation(reduce ? Motion.fade : Self.timelineCurve, value: layout)
+        .onChange(of: fresh, initial: true) { _, new in if new.ready { lastReady = new } }
         .overlay(alignment: .top) {
             LinearGradient(colors: [Palette.bg, Palette.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 72)
@@ -284,6 +291,12 @@ struct TimelineLayout: Equatable {
         railDone = finished ? 4000 : anchor + 10
         linkTop = anchor + curH
         linkShown = ci < steps.count && items.contains { $0.role == .next }
+    }
+
+    /// What to draw: this layout once its heights are known, else the last one that was (`last`), so steps keep
+    /// their places until the probes report; only with nothing measured yet does it stay unready (first open).
+    func held(_ last: TimelineLayout?) -> TimelineLayout {
+        ready ? self : last ?? self
     }
 }
 
