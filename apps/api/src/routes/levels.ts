@@ -6,7 +6,7 @@ import { isPermutation, planRoute, prepList, type TaskNode } from '@takt/core';
 import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
-import { assertWritable, syncFinished } from '../services/runs.ts';
+import { assertWritable, lockRun, syncFinished } from '../services/runs.ts';
 import { refreshTreeWatches, treeBadges, type WatchCtx } from '../services/watch-view.ts';
 import {
   breadcrumb,
@@ -14,6 +14,7 @@ import {
   inTree,
   isCopied,
   loadTask,
+  loadTree,
   summaryOf,
   treeOfTask,
   type Loaded,
@@ -225,22 +226,32 @@ export function levelRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, c
 
   route(app, owner, routes.createTask, async ({ owner, params, body }) => {
     const key = await treeOfTask(db, owner, params.taskId);
-    await assertWritable(db, key, 'edit');
     if (body.startsAt != null) await assertWritable(db, key, 'state');
-    const created = await createTask(db, params.taskId, body);
+    const created = await db.transaction(async (tx) => {
+      // Under the run lock, so a step can't land in a run its last tick just finished.
+      if (key.runId !== null) await lockRun(tx, key.runId);
+      await assertWritable(tx, key, 'edit');
+      return insertTask(tx, params.taskId, body);
+    });
     // A new child can un-complete its ancestors (completion is derived), so re-time their watches.
     await refreshTreeWatches(db, key, ctx.now());
     return created;
   });
 
   route(app, owner, routes.deleteTask, async ({ owner, params }) => {
-    const { tree, task } = await loadTask(db, owner, params.taskId);
-    const key: TreeKey = { projectId: tree.projectId, runId: tree.runId };
-    await assertWritable(db, key, 'edit');
-    // A run keeps every step it was started with (they can only be skipped).
-    if (key.runId !== null && task.parent !== null && isCopied(task, tree.byId))
-      throw new HttpError(409, 'template_step', 'Steps copied from the project can be skipped, not deleted');
+    const key: TreeKey = await treeOfTask(db, owner, params.taskId);
     const parentId = await db.transaction(async (tx) => {
+      if (key.runId !== null) {
+        // Checked under the run lock, so a concurrent tick or finish can't slip in between.
+        await lockRun(tx, key.runId);
+        await assertWritable(tx, key, 'edit');
+        const tree = await loadTree(tx, key);
+        const task = tree.byId.get(params.taskId);
+        if (!task) throw notFound('Task');
+        // A run keeps every step it was started with (they can only be skipped).
+        if (task.parent !== null && isCopied(task, tree.byId))
+          throw new HttpError(409, 'template_step', 'Steps copied from the project can be skipped, not deleted');
+      }
       const [row] = await tx
         .select({ parentId: tasks.parentId })
         .from(tasks)

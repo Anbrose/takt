@@ -162,7 +162,8 @@ public protocol TaktBackend: Sendable {
     func startRun(_ projectId: String, startsAt: Date, name: String?) async throws -> Run
     func run(_ runId: String) async throws -> RunDetail
     /// Fields set change. `startsAt` shifts every fixed start in the run by the same amount; `finished`
-    /// true ends the run, false reopens it.
+    /// true ends the run, false reopens it. Errors: 409 run_finished (`startsAt` on a run finished
+    /// after this call's own `finished`; nothing changes).
     func updateRun(_ runId: String, name: String?, startsAt: Date?, finished: Bool?) async throws -> RunDetail
     /// Deletes the run and its task tree; the project is untouched.
     func deleteRun(_ runId: String) async throws
@@ -541,6 +542,7 @@ public struct LiveBackend: TaktBackend {
         case .ok(let r): return try r.body.json
         case .badRequest(let r): throw err(400, try r.body.json)
         case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }

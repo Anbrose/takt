@@ -827,6 +827,10 @@ public actor InMemoryBackend: TaktBackend {
             throw BackendError.api(status: 400, code: "validation", message: "Give at least one field")
         }
         let i = try runIndex(runId)
+        // A retime is an edit: refused (before any change) when the run ends up finished.
+        if startsAt != nil, finished ?? (runRows[i].finishedAt != nil) {
+            throw BackendError.api(status: 409, code: "run_finished", message: "This run is finished; reopen it to change it")
+        }
         if let name { runRows[i].name = name }
         if let finished { runRows[i].finishedAt = finished ? runRows[i].finishedAt ?? Date() : nil }
         if let startsAt {

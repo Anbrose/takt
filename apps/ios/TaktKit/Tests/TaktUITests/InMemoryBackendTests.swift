@@ -342,6 +342,21 @@ private func runTree() async throws
         await expectError(400, "validation") { _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: nil) }
     }
 
+    @Test func retimeRefusesFinishedRun() async throws {
+        let t = try await runTree()
+        let later = t.run.startsAt.addingTimeInterval(86_400)
+        _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: true)
+        await expectError(409, "run_finished") { _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: later, finished: nil) }
+        // Judged after the call's own finish / reopen; a refused call changes nothing.
+        let d = try await t.b.updateRun(t.run.id, name: nil, startsAt: later, finished: false)
+        #expect(d.run.finishedAt == nil && d.run.startsAt == later)
+        await expectError(409, "run_finished") {
+            _ = try await t.b.updateRun(t.run.id, name: "改", startsAt: t.run.startsAt, finished: true)
+        }
+        let after = try await t.b.run(t.run.id).run
+        #expect(after.finishedAt == nil && after.startsAt == later && after.name == d.run.name)
+    }
+
     @Test func deleteRunAndProject() async throws {
         let t = try await runTree()
         let p = try await t.b.projects()[0]

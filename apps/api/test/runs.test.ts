@@ -11,9 +11,11 @@ let handle: DbHandle;
 let projectId: string;
 let templateIds: Map<string, string>;
 let templateRoot: string;
+/** Every SQL statement since the last reset, in order. */
+let queries: string[] = [];
 
 beforeEach(async () => {
-  handle = await openDb();
+  handle = await openDb({ logger: { logQuery: (q) => queries.push(q) } });
   const seeded = await seedTrip(handle.db, 'local');
   projectId = seeded.project.id;
   templateRoot = seeded.project.rootTaskId;
@@ -396,6 +398,51 @@ describe('runs', () => {
     const castle = (await call('GET', `/tasks/${id('osaka')}/children`)).body.children[0];
     expect(castle.startsAt).toBeNull();
     expect((await call('PATCH', `/runs/${run.id}`, {})).status).toBe(400);
+  });
+
+  it('retime refuses a finished run', async () => {
+    const { run } = await start();
+    const later = new Date(Date.parse(START) + DAY).toISOString();
+    await call('PATCH', `/runs/${run.id}`, { finished: true });
+    expect(await call('PATCH', `/runs/${run.id}`, { startsAt: later })).toMatchObject({
+      status: 409,
+      body: { error: 'run_finished' },
+    });
+    // Judged after the body's own finish / reopen; a refused body changes nothing.
+    const reopened = await call('PATCH', `/runs/${run.id}`, { finished: false, startsAt: later });
+    expect(reopened.body.run).toMatchObject({ startsAt: later, finishedAt: null });
+    expect(await call('PATCH', `/runs/${run.id}`, { finished: true, startsAt: START, name: '改' })).toMatchObject({
+      status: 409,
+      body: { error: 'run_finished' },
+    });
+    expect((await call('GET', `/runs/${run.id}`)).body.run).toMatchObject({
+      startsAt: later,
+      finishedAt: null,
+      name: reopened.body.run.name,
+    });
+  });
+
+  // PGlite has one session, so two racing transactions can't be staged here; instead every run
+  // write must lock the run row before it touches a task (see lockRun).
+  it('run writes lock the run row before touching its tasks', async () => {
+    const { run, id } = await start();
+    const added = (await call('POST', `/tasks/${id('osaka')}/children`, { name: '加' })).body.id as string;
+    const lockFirst = async (method: string, url: string, payload?: unknown) => {
+      queries = [];
+      const res = await call(method, url, payload);
+      expect(res.status, `${method} ${url}`).toBeLessThan(300);
+      const lock = queries.findIndex((q) => /from "runs" where "runs"\."id" = \$1 for update/.test(q));
+      const write = queries.findIndex((q) => /^(update|insert into|delete from) "tasks"/.test(q));
+      expect(lock, `${method} ${url} locks`).toBeGreaterThanOrEqual(0);
+      expect(lock, `${method} ${url} locks first`).toBeLessThan(write);
+    };
+    await lockFirst('POST', `/tasks/${id('castle')}/complete`);
+    await lockFirst('DELETE', `/tasks/${id('castle')}/complete`);
+    await lockFirst('POST', `/tasks/${id('castle')}/skip`);
+    await lockFirst('DELETE', `/tasks/${id('castle')}/skip`);
+    await lockFirst('POST', `/tasks/${id('osaka')}/children`, { name: '再加' });
+    await lockFirst('DELETE', `/tasks/${added}`);
+    await lockFirst('PATCH', `/runs/${run.id}`, { startsAt: START });
   });
 
   it('list splits active and finished', async () => {

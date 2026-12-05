@@ -965,6 +965,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       },
@@ -4097,7 +4107,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "startsAt shifts every fixed start in the run by the same amount. finished true ends the run, false reopens it."
+        "description": "startsAt shifts every fixed start in the run by the same amount (409 run_finished on a run finished after this body). finished true ends the run, false reopens it."
       },
       "UpdateTask": {
         "type": "object",

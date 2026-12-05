@@ -369,7 +369,7 @@ export const UpdateRun = z
   .meta({
     id: 'UpdateRun',
     description:
-      'startsAt shifts every fixed start in the run by the same amount. finished true ends the run, false reopens it.',
+      'startsAt shifts every fixed start in the run by the same amount (409 run_finished on a run finished after this body). finished true ends the run, false reopens it.',
   });
 
 export const RunDetail = z.object({ run: Run, state: RunState }).meta({ id: 'RunDetail' });

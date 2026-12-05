@@ -190,6 +190,14 @@ export async function activeRunCounts(db: Db, owner: string): Promise<Map<string
 }
 
 /**
+ * Serialises writes to one run: every transaction that changes a run's progress or steps takes
+ * this row lock first, so two quick ticks on its last two leaves can't both miss "all done".
+ */
+export async function lockRun(tx: Db, runId: string) {
+  await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update');
+}
+
+/**
  * After a completion change: a run whose every leaf is completed or skipped is finished. Undoing a
  * step (`undone`) reopens a finished run; completing one never reopens a run finished by hand.
  */
@@ -239,6 +247,13 @@ export async function updateRun(
 ) {
   const row = await assertRun(db, owner, runId);
   await db.transaction(async (tx) => {
+    await lockRun(tx, runId);
+    if (body.startsAt !== undefined) {
+      const [cur] = await tx.select({ finishedAt: runs.finishedAt }).from(runs).where(eq(runs.id, runId));
+      // Judged after this body's own 结束 / 重新打开.
+      if (body.finished ?? (cur !== undefined && cur.finishedAt !== null))
+        throw new HttpError(409, 'run_finished', 'This run is finished; reopen it to change it');
+    }
     if (body.name !== undefined) await tx.update(runs).set({ name: body.name }).where(eq(runs.id, runId));
     if (body.finished !== undefined) {
       await tx

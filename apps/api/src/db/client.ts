@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { Logger } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from './schema.ts';
 
@@ -21,15 +22,17 @@ const migrationsFolder = fileURLToPath(new URL('./migrations', import.meta.url))
 /**
  * DATABASE_URL set → node-postgres (real Postgres, e.g. Neon or docker-compose).
  * Otherwise → embedded PGlite: `dataDir` on disk, or in-memory when omitted (tests).
- * Migrations run on open.
+ * Migrations run on open. `logger` sees every query (tests assert on locks with it).
  */
-export async function openDb(opts: { url?: string; dataDir?: string } = {}): Promise<DbHandle> {
+export async function openDb(
+  opts: { url?: string; dataDir?: string; logger?: Logger } = {},
+): Promise<DbHandle> {
   if (opts.url) {
     const { Pool } = await import('pg');
     const { drizzle } = await import('drizzle-orm/node-postgres');
     const { migrate } = await import('drizzle-orm/node-postgres/migrator');
     const pool = new Pool({ connectionString: opts.url });
-    const db = drizzle(pool, { schema });
+    const db = drizzle(pool, { schema, ...(opts.logger ? { logger: opts.logger } : {}) });
     await migrate(db, { migrationsFolder });
     const tryLock = async <T>(key: number, fn: () => Promise<T>): Promise<T | null> => {
       const conn = await pool.connect();
@@ -52,7 +55,7 @@ export async function openDb(opts: { url?: string; dataDir?: string } = {}): Pro
   const { migrate } = await import('drizzle-orm/pglite/migrator');
   if (opts.dataDir) mkdirSync(opts.dataDir, { recursive: true });
   const client = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema, ...(opts.logger ? { logger: opts.logger } : {}) });
   await migrate(db, { migrationsFolder });
   return { db: db as unknown as Db, close: () => client.close() };
 }

@@ -7,6 +7,7 @@ import { HttpError, route, type ResolveOwner } from '../http.ts';
 import {
   assertRun,
   assertWritable,
+  lockRun,
   runDetail,
   runKey,
   runsOf,
@@ -80,10 +81,12 @@ export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx
   ) => {
     const { tree, task } = await loadTask(db, owner, taskId);
     const key = { projectId: tree.projectId, runId: tree.runId };
-    await assertWritable(db, key, 'state');
+    // Template trees are refused before any lock (they have no run row).
+    if (key.runId === null) await assertWritable(db, key, 'state');
     if (task.parent === null) throw new HttpError(409, 'root_task', 'The run root is not a step');
     const undone = 'completed' in change ? !change.completed : !change.skipped;
     await db.transaction(async (tx) => {
+      await lockRun(tx, key.runId!);
       if ('completed' in change) {
         if (task.node.children.length > 0)
           throw new HttpError(409, 'not_a_leaf', 'Only leaf tasks are run steps');

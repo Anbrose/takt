@@ -203,7 +203,7 @@ export const routes = {
     body: S.UpdateRun,
     response: S.RunDetail,
     status: 200,
-    errors: [400, 404],
+    errors: [400, 404, 409],
   },
   deleteRun: {
     operationId: 'deleteRun',
