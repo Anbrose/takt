@@ -31,6 +31,8 @@ export interface TaskNode {
   lat: number | null;
   lng: number | null;
   completed: boolean;
+  /** Skipped itself or below a skipped ancestor (run trees only). */
+  skipped: boolean;
   prerequisites: Prerequisite[];
   children: TaskNode[];
 }

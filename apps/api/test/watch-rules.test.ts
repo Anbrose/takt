@@ -24,6 +24,7 @@ const node = (id: string, place: string | null, children: TaskNode[] = []): Task
   lat: null,
   lng: null,
   completed: false,
+  skipped: false,
   prerequisites: [],
   children,
 });

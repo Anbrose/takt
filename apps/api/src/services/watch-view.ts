@@ -39,11 +39,11 @@ export async function isPaused(
 /** Writes the watch's `next_check_at` from the task's current startsAt / completion. No-op without a watch. */
 export async function refreshNextCheck(db: Db, taskId: string, now: Date): Promise<void> {
   const [hit] = await db
-    .select({ projectId: tasks.projectId })
+    .select({ projectId: tasks.projectId, runId: tasks.runId })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
     .where(eq(taskWatches.taskId, taskId));
-  if (hit) await refreshTree(db, await loadTree(db, hit.projectId), now, [taskId]);
+  if (hit) await refreshTree(db, await loadTree(db, hit), now, [taskId]);
 }
 
 /** refreshNextCheck for every watched task of a project (completion is derived, so one change can move many). */
@@ -56,7 +56,7 @@ export async function refreshProject(db: Db, projectId: string, now: Date): Prom
   if (watched.length === 0) return;
   await refreshTree(
     db,
-    await loadTree(db, projectId),
+    await loadTree(db, { projectId, runId: null }),
     now,
     watched.map((w) => w.taskId),
   );

@@ -7,12 +7,23 @@ import type { Db } from '../db/client.ts';
 import { prerequisites, projects, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
 import { refreshProject, treeBadges, type WatchCtx } from '../services/watch-view.ts';
-import { breadcrumb, costOf, loadTask, projectOfTask, summaryOf, type Loaded, type ProjectTree } from '../services/tree.ts';
+import {
+  breadcrumb,
+  costOf,
+  inTree,
+  loadTask,
+  projectOfTask,
+  summaryOf,
+  treeOfTask,
+  type Loaded,
+  type ProjectTree,
+} from '../services/tree.ts';
 
 async function level(db: Db, tree: ProjectTree, l: Loaded, ctx?: WatchCtx) {
   const badges = await treeBadges(db, tree, ctx);
   return {
     projectId: tree.projectId,
+    runId: tree.runId,
     task: { id: l.node.id, name: l.node.name },
     breadcrumb: breadcrumb(l),
     version: l.row.childrenVersion,
@@ -80,6 +91,7 @@ export async function insertTask(
     lat: row!.lat,
     lng: row!.lng,
     completed: false,
+    skipped: false,
     prerequisites: pres
       .sort((a, b) => a.position - b.position)
       .map((p) => ({ id: p.id, action: p.action, urgency: p.urgency, done: false })),
@@ -131,15 +143,16 @@ async function renumber(tx: Db, parentId: string, ids: string[]) {
  * Returns the old and new parent ids.
  */
 export async function moveTask(tx: Db, owner: string, id: string, parentId: string, before?: string) {
-  const projectId = await projectOfTask(tx, owner, id);
-  if ((await projectOfTask(tx, owner, parentId)) !== projectId)
-    throw new HttpError(400, 'cross_project', 'Tasks can only move within their own project');
-  if (before !== undefined) await projectOfTask(tx, owner, before);
-  // Serialize moves per project (keeps the tree acyclic), then lock the touched levels by id.
+  const key = await treeOfTask(tx, owner, id);
+  const to = await treeOfTask(tx, owner, parentId);
+  if (to.projectId !== key.projectId || to.runId !== key.runId)
+    throw new HttpError(400, 'cross_tree', 'Tasks can only move within their own tree');
+  if (before !== undefined) await treeOfTask(tx, owner, before);
+  // Serialize moves per tree (keeps the tree acyclic), then lock the touched levels by id.
   await tx
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.projectId, projectId), isNull(tasks.parentId)))
+    .where(and(inTree(key), isNull(tasks.parentId)))
     .for('update');
   const [row] = await tx
     .select({ parentId: tasks.parentId })

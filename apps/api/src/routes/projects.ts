@@ -43,7 +43,7 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner,
     const rows = await db
       .select({ p: projects, rootTaskId: tasks.id })
       .from(projects)
-      .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId)))
+      .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId), isNull(tasks.runId)))
       .where(eq(projects.ownerId, owner))
       .orderBy(desc(projects.createdAt), desc(projects.id));
     const news = await projectsWithNews(db, owner);
@@ -61,7 +61,7 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner,
 
   route(app, owner, routes.getProjectTree, async ({ owner, params }) => {
     const { p, rootTaskId } = await assertProject(db, owner, params.projectId);
-    const tree = await loadTree(db, p.id);
+    const tree = await loadTree(db, { projectId: p.id, runId: null });
     const badges = await treeBadges(db, tree, ctx);
     // Parent-first: breadth-first from the root, siblings by position (children are already ordered).
     const out: ReturnType<typeof treeTask>[] = [];
@@ -90,7 +90,7 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner,
         await tx
           .update(tasks)
           .set({ name: body.name, short: body.name })
-          .where(and(eq(tasks.projectId, p.id), isNull(tasks.parentId)));
+          .where(and(eq(tasks.projectId, p.id), isNull(tasks.parentId), isNull(tasks.runId)));
       }
       return row!;
     });

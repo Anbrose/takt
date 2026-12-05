@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { openDb, type DbHandle } from '../src/db/client.ts';
-import { tasks } from '../src/db/schema.ts';
+import { runs, tasks } from '../src/db/schema.ts';
 import { seedTrip } from '../src/db/seed.ts';
 import { createTask } from '../src/routes/levels.ts';
 import { createProject } from '../src/routes/projects.ts';
@@ -109,7 +109,27 @@ describe('move task', () => {
     const t = await createTask(handle.db, other.rootTaskId, { name: '打包' });
     const r = await move(id('osaka'), { parentTaskId: t.id });
     expect(r.status).toBe(400);
-    expect(r.body.error).toBe('cross_project');
+    expect(r.body.error).toBe('cross_tree');
+  });
+
+  it('rejects a move between the template and a run tree', async () => {
+    const projectId = (await level(root)).projectId;
+    const [run] = await handle.db.insert(runs).values({ projectId, name: 'run' }).returning();
+    const [runRoot] = await handle.db
+      .insert(tasks)
+      .values({ projectId, runId: run!.id, parentId: null, position: 0, name: 'run', short: 'run' })
+      .returning();
+    await handle.db
+      .insert(tasks)
+      .values({ projectId, runId: run!.id, parentId: runRoot!.id, position: 0, name: '一步', short: '一步' });
+    const runBefore = await level(runRoot!.id);
+    const before = await level(id('osaka'));
+    const r = await move(id('castle'), { parentTaskId: runRoot!.id });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('cross_tree');
+    expect(await level(id('osaka'))).toEqual(before);
+    expect(await level(runRoot!.id)).toEqual(runBefore);
+    expect(names(runBefore)).toEqual(['一步']);
   });
 
   it('rejectsBadBefore', async () => {

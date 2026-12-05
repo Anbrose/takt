@@ -12,16 +12,23 @@ import { watchView } from '../services/watch-view.ts';
 /** The owner's other watches that are active now: future startsAt and not (derived) completed. */
 async function activeOthers(db: Db, owner: string, taskId: string, now: Date): Promise<number> {
   const rows = await db
-    .select({ taskId: taskWatches.taskId, lead: taskWatches.lead, projectId: tasks.projectId })
+    .select({
+      taskId: taskWatches.taskId,
+      lead: taskWatches.lead,
+      projectId: tasks.projectId,
+      runId: tasks.runId,
+    })
     .from(taskWatches)
     .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(projects.ownerId, owner), ne(taskWatches.taskId, taskId), gt(tasks.startsAt, now)));
   let n = 0;
-  for (const projectId of new Set(rows.map((r) => r.projectId))) {
-    const tree = await loadTree(db, projectId);
+  const treeId = (r: { projectId: string; runId: string | null }) => `${r.projectId}/${r.runId}`;
+  const keys = new Map(rows.map((r) => [treeId(r), { projectId: r.projectId, runId: r.runId }]));
+  for (const [id, key] of keys) {
+    const tree = await loadTree(db, key);
     for (const r of rows) {
-      const l = r.projectId === projectId ? tree.byId.get(r.taskId) : undefined;
+      const l = treeId(r) === id ? tree.byId.get(r.taskId) : undefined;
       if (l && nextCheckAt(now, l.row.startsAt, r.lead, l.node.completed) !== null) n++;
     }
   }

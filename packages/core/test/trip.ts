@@ -24,6 +24,7 @@ export function tripTree(): TaskNode[] {
     lat: t.lat,
     lng: t.lng,
     completed: false,
+    skipped: false,
     prerequisites: t.prerequisites.map((p, i) => ({
       id: `${t.key}:${i}`,
       action: p.action,
@@ -45,6 +46,7 @@ export function leaf(id: string, extra: Partial<TaskNode> = {}): TaskNode {
     lat: null,
     lng: null,
     completed: false,
+    skipped: false,
     prerequisites: [],
     children: [],
     ...extra,

@@ -112,6 +112,7 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
       lng: tasks.lng,
       startsAt: tasks.startsAt,
       projectId: tasks.projectId,
+      runId: tasks.runId,
       owner: projects.ownerId,
       timeZone: projects.timeZone,
     })
@@ -128,8 +129,9 @@ export async function runTick(deps: TickDeps): Promise<{ checked: number; skippe
     if (checked >= maxTasks || performance.now() >= deadline) break;
     const w = { ...row, startsAt: row.startsAt! };
     try {
-      let tree = trees.get(w.projectId);
-      if (!tree) trees.set(w.projectId, (tree = await loadTree(db, w.projectId)));
+      const treeId = `${w.projectId}/${w.runId}`;
+      let tree = trees.get(treeId);
+      if (!tree) trees.set(treeId, (tree = await loadTree(db, { projectId: w.projectId, runId: w.runId })));
       // Completion is derived from the tree, so it cannot be filtered in SQL.
       const l = tree.byId.get(w.taskId);
       if (!l || l.node.completed) continue;

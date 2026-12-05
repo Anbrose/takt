@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { routes } from '@takt/contract';
 import { runView, type OwnedPrerequisite, type RunStep, type TaskNode } from '@takt/core';
@@ -61,7 +61,7 @@ export function runState(tree: ProjectTree) {
 export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
   route(app, owner, routes.getRun, async ({ owner, params }) => {
     await assertProject(db, owner, params.projectId);
-    return runState(await loadTree(db, params.projectId));
+    return runState(await loadTree(db, { projectId: params.projectId, runId: null }));
   });
 
   const setCompleted = async (owner: string, taskId: string, done: boolean) => {
@@ -88,8 +88,11 @@ export function runRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx
 
   route(app, owner, routes.resetRun, async ({ owner, params }) => {
     await assertProject(db, owner, params.projectId);
-    await db.update(tasks).set({ completedAt: null }).where(eq(tasks.projectId, params.projectId));
+    await db
+      .update(tasks)
+      .set({ completedAt: null })
+      .where(and(eq(tasks.projectId, params.projectId), isNull(tasks.runId)));
     await refreshProject(db, params.projectId, ctx.now());
-    return runState(await loadTree(db, params.projectId));
+    return runState(await loadTree(db, { projectId: params.projectId, runId: null }));
   });
 }

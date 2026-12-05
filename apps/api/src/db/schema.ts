@@ -58,8 +58,8 @@ export const runs = pgTable(
 );
 
 /**
- * Adjacency-list tree. Each project has exactly one root task (parent_id null) whose children
- * are the first visible level. Sibling order = `position` (0..n-1), rewritten in full on save.
+ * Adjacency-list tree. Each project has exactly one template root (parent_id and run_id null) and
+ * each run one root (parent_id null); a root's children are the first visible level. Sibling order = `position` (0..n-1), rewritten in full on save.
  */
 export const tasks = pgTable(
   'tasks',

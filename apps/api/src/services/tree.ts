@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { WatchBadge } from '@takt/contract';
 import type { TaskNode } from '@takt/core';
@@ -14,24 +14,35 @@ export interface Loaded {
   parent: Loaded | null;
 }
 
+/** Identifies one task tree: a project's template (`runId` null) or one of its runs. */
+export interface TreeKey {
+  projectId: string;
+  runId: string | null;
+}
+
 export interface ProjectTree {
   projectId: string;
+  runId: string | null;
   root: Loaded;
   byId: Map<string, Loaded>;
 }
 
-/** Loads a whole project tree (projects are small: a trip is tens of tasks). */
-export async function loadTree(db: Db, projectId: string): Promise<ProjectTree> {
+/** Tasks of the tree `key` names (`run_id is not distinct from` matches null to null). */
+export const inTree = (key: TreeKey) =>
+  and(eq(tasks.projectId, key.projectId), sql`${tasks.runId} is not distinct from ${key.runId}`);
+
+/** Loads a whole task tree (trees are small: a trip is tens of tasks). */
+export async function loadTree(db: Db, key: TreeKey): Promise<ProjectTree> {
   const rows = await db
     .select()
     .from(tasks)
-    .where(eq(tasks.projectId, projectId))
+    .where(inTree(key))
     .orderBy(asc(tasks.parentId), asc(tasks.position));
   const pres = await db
     .select({ p: prerequisites })
     .from(prerequisites)
     .innerJoin(tasks, eq(tasks.id, prerequisites.taskId))
-    .where(eq(tasks.projectId, projectId))
+    .where(inTree(key))
     .orderBy(asc(prerequisites.taskId), asc(prerequisites.position));
 
   const byId = new Map<string, Loaded>();
@@ -48,6 +59,7 @@ export async function loadTree(db: Db, projectId: string): Promise<ProjectTree> 
         lat: row.lat,
         lng: row.lng,
         completed: row.completedAt !== null,
+        skipped: row.skippedAt !== null,
         prerequisites: [],
         children: [],
       },
@@ -73,15 +85,16 @@ export async function loadTree(db: Db, projectId: string): Promise<ProjectTree> 
     }
   }
   if (!root) throw notFound('Project');
-  // A parent is done when all its children are; leaves keep their own flag.
-  const derive = (l: Loaded): boolean => {
-    if (l.node.children.length === 0) return l.node.completed;
-    const kids = [...l.node.children].map((c) => derive(byId.get(c.id)!));
-    l.node.completed = kids.every(Boolean);
-    return l.node.completed;
+  // Skipping a task skips everything below it. A parent is done when every child is done or
+  // skipped; leaves keep their own flag.
+  const derive = (l: Loaded, skippedAbove: boolean) => {
+    l.node.skipped ||= skippedAbove;
+    if (l.node.children.length === 0) return;
+    for (const c of l.node.children) derive(byId.get(c.id)!, l.node.skipped);
+    l.node.completed = l.node.children.every((c) => c.completed || c.skipped);
   };
-  derive(root);
-  return { projectId, root, byId };
+  derive(root, false);
+  return { projectId: key.projectId, runId: key.runId, root, byId };
 }
 
 /** '300.00' -> '300', '12.50' -> '12.5'. */
@@ -112,6 +125,7 @@ export function summaryOf(l: Loaded, badges: Map<string, z.infer<typeof WatchBad
     lat: n.lat,
     lng: n.lng,
     completed: n.completed,
+    skipped: n.skipped,
     prerequisites: n.prerequisites,
     childCount: n.children.length,
     durationMinutes: l.row.durationMinutes,
@@ -136,22 +150,27 @@ export function projectOut(p: ProjectRow, rootTaskId: string, watchNews = false)
   };
 }
 
-/** Project id of a task the owner may access, or 404. */
-export async function projectOfTask(db: Db, owner: string, taskId: string): Promise<string> {
+/** The tree of a task the owner may access, or 404. */
+export async function treeOfTask(db: Db, owner: string, taskId: string): Promise<TreeKey> {
   const [hit] = await db
-    .select({ projectId: tasks.projectId })
+    .select({ projectId: tasks.projectId, runId: tasks.runId })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, taskId), eq(projects.ownerId, owner)));
   if (!hit) throw notFound('Task');
-  return hit.projectId;
+  return hit;
+}
+
+/** Project id of a task the owner may access, or 404. */
+export async function projectOfTask(db: Db, owner: string, taskId: string): Promise<string> {
+  return (await treeOfTask(db, owner, taskId)).projectId;
 }
 
 export async function assertProject(db: Db, owner: string, projectId: string) {
   const [hit] = await db
     .select({ p: projects, rootTaskId: tasks.id })
     .from(projects)
-    .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId)))
+    .innerJoin(tasks, and(eq(tasks.projectId, projects.id), isNull(tasks.parentId), isNull(tasks.runId)))
     .where(and(eq(projects.id, projectId), eq(projects.ownerId, owner)));
   if (!hit) throw notFound('Project');
   return hit;
@@ -159,7 +178,7 @@ export async function assertProject(db: Db, owner: string, projectId: string) {
 
 /** Loads the tree that contains `taskId` and returns that task, checking ownership. */
 export async function loadTask(db: Db, owner: string, taskId: string) {
-  const tree = await loadTree(db, await projectOfTask(db, owner, taskId));
+  const tree = await loadTree(db, await treeOfTask(db, owner, taskId));
   const task = tree.byId.get(taskId);
   if (!task) throw notFound('Task');
   return { tree, task };
