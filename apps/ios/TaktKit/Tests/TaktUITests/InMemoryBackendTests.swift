@@ -170,6 +170,11 @@ private func runTree() async throws
         #expect(top.first { $0.id == t.tokyo }?.watchBelow == false)
         #expect(try await t.b.projects()[0].watchNews == true)
         #expect(try await t.b.runTree(t.run.id).tasks.first { $0.id == t.osaka }?.watchBelow == true)
+        #expect(try await t.b.runs(t.run.projectId).active.first?.watchNews == true)
+        // A finished run collects nothing more: no news dot on it (the server's rule).
+        _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: true)
+        #expect(try await t.b.runs(t.run.projectId).finished.first?.watchNews == false)
+        _ = try await t.b.updateRun(t.run.id, name: nil, startsAt: nil, finished: false)
         let seen = try await t.b.seenWatch(t.a)
         #expect(seen.watch?.items.map(\.isNew) == [false])
         #expect(try await t.b.level(t.osaka).children.first?.watch?.newCount == 0)

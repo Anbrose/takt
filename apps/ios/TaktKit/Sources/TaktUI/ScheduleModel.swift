@@ -106,6 +106,42 @@ public final class ScheduleModel {
         return (duration, cost)
     }
 
+    /// The small line under each row's name: in a run its start time ("HH:mm"); in the template its duration and
+    /// cost ("1 小时 20 分 · ¥6,200"). Rows with nothing to show (or skipped) are left out.
+    public func meta(level parentId: String, order: [String]) -> [String: String] {
+        guard let root = planTree(override: (parentId, order)) else { return [:] }
+        let slots = schedule(root)
+        let ids = children[parentId]?.map(\.id) ?? []
+        var out: [String: String] = [:]
+        if run != nil {
+            for id in ids { if let start = slots[id]?.start { out[id] = timeText(start) } }
+            return out
+        }
+        let costs = MoneyMath.totals(root, currency: project.currency, rates: rates)
+        for id in ids {
+            let parts = [slots[id]?.durationMinutes.map(durationText), costs[id].flatMap(costText)].compactMap { $0 }
+            if !parts.isEmpty { out[id] = parts.joined(separator: " · ") }
+        }
+        return out
+    }
+
+    /// The level's total duration and cost as text (the template's footer); nil parts are unknown or zero.
+    public func totalsText(level parentId: String) -> (duration: String?, cost: String?) {
+        let t = totals(level: parentId)
+        return (t.duration.map(durationText), costText(t.cost))
+    }
+
+    private func durationText(_ minutes: Double) -> String { MoneyMath.formatMinutes(Int(minutes.rounded())) }
+
+    /// Home-currency sum, then anything that couldn't be converted; nil when there is no cost at all.
+    private func costText(_ c: CostTotal) -> String? {
+        let home = project.currency
+        var parts: [String] = []
+        if c.amount != 0 { parts.append(MoneyMath.formatMoney(c.amount, home, home: home)) }
+        parts += c.unconverted.map { MoneyMath.formatMoney($0.amount, $0.currency, home: home) }
+        return parts.isEmpty ? nil : parts.joined(separator: " + ")
+    }
+
     private func schedule(_ root: PlanTask) -> [String: Slot] {
         _ = travel.version // so SwiftUI recomputes when real travel times land
         let travel = travel
@@ -117,7 +153,8 @@ public final class ScheduleModel {
         guard tree != nil else { return nil }
         func build(_ id: String) -> PlanTask? {
             guard let t = byId[id] else { return nil }
-            var ids = children[id]?.map(\.id) ?? []
+            // A run's skipped tasks take no time (as on the timeline).
+            var ids = children[id]?.filter { run == nil || !$0.skipped }.map(\.id) ?? []
             if let override, override.parent == id {
                 // Preview order first; anything it doesn't know about keeps its saved place at the end.
                 let known = Set(ids)

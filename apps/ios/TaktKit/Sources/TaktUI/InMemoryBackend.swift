@@ -957,7 +957,8 @@ public actor InMemoryBackend: TaktBackend {
             id: r.id, projectId: r.projectId, name: r.name, rootTaskId: r.rootTaskId,
             startsAt: nodes[r.rootTaskId]?.summary.startsAt ?? r.createdAt, finishedAt: r.finishedAt,
             createdAt: r.createdAt, done: all.count { isCompleted($0.id) || isSkipped($0.id) }, total: all.count,
-            watchNews: hasNews(r.rootTaskId))
+            // A finished run collects nothing more, so it shows no news.
+            watchNews: r.finishedAt == nil && hasNews(r.rootTaskId))
     }
 
     /// 进行中, as packages/core `runView`: the current step is the first leaf neither completed nor skipped.

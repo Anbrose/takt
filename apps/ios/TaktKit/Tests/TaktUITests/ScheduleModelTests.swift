@@ -152,6 +152,40 @@ private func straightLine() -> TravelTimes {
         #expect(m.totals(level: f.osaka).cost == CostTotal(amount: Decimal(string: "520.5")!, unconverted: []))
     }
 
+    @Test func skippedTasksTakeNoTimeInARun() async throws {
+        let f = try await fixture()
+        _ = try await f.backend.skip(f.spots[0])
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
+        await m.load()
+        let slots = m.slots(level: f.osaka, order: f.spots)
+        #expect(slots[f.spots[0]] == nil)
+        #expect(slots[f.spots[1]]?.start == nineShanghai)
+        #expect(m.meta(level: f.osaka, order: f.spots)[f.spots[0]] == nil)
+    }
+
+    @Test func rowsShowTimesInARunAndDurationAndCostInTheTemplate() async throws {
+        let f = try await fixture()
+        let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())
+        await m.load()
+        let times = m.meta(level: f.osaka, order: f.spots)
+        #expect(times[f.spots[0]] == "09:00")
+        #expect(times[f.spots[1]]?.count == 5) // HH:mm
+
+        let tpl = try await f.backend.level(f.project.rootTaskId).children[0].id
+        let spots = try await f.backend.level(tpl).children.map(\.id)
+        _ = try await f.backend.updateTask(spots[0], UpdateTaskBody(durationMinutes: 80, cost: MoneyBody(amount: "6200", currency: "CNY")))
+        _ = try await f.backend.updateTask(spots[1], UpdateTaskBody(durationMinutes: 40))
+        let t = ScheduleModel(project: f.project, backend: f.backend, travel: straightLine())
+        await t.load()
+        let meta = t.meta(level: tpl, order: spots)
+        #expect(meta[spots[0]] == "1 小时 20 分 · ¥6,200")
+        #expect(meta[spots[1]] == "40 分")
+        #expect(meta[spots[2]] == nil)
+        let total = t.totalsText(level: tpl)
+        #expect(total.cost == "¥6,200")
+        #expect(total.duration != nil)
+    }
+
     @Test func refreshPicksUpEditsAndClears() async throws {
         let f = try await fixture()
         let m = ScheduleModel(project: f.project, run: f.run, backend: f.backend, travel: straightLine())

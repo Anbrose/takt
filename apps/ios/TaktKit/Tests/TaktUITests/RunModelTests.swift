@@ -78,8 +78,9 @@ private func started(start: Date = Date(timeIntervalSince1970: 1_800_000_000)) a
         #expect(m.detail?.run.startsAt == later && m.steps[0].time == later)
         await m.finish()
         #expect(m.isFinished && m.detail?.run.finishedAt != nil)
-        // Steps keep their state; the run is just over.
-        #expect(m.steps.map(\.state) == [.current, .upcoming, .upcoming])
+        // Steps keep their state; the run is just over, so nothing is current.
+        #expect(m.steps.map(\.state) == [.upcoming, .upcoming, .upcoming])
+        #expect(m.current == nil && m.next == nil)
     }
 
     @Test func fixedTimesAreMarked() async throws {
@@ -99,5 +100,30 @@ private func started(start: Date = Date(timeIntervalSince1970: 1_800_000_000)) a
         await m.complete()
         #expect(m.notice == "保存失败")
         #expect(m.current?.id == t.castle)
+    }
+
+    @Test func aFailedRefetchStillShowsTheWrite() async throws {
+        let t = try await started()
+        let m = RunModel(runId: t.run.id, backend: t.b)
+        await m.load()
+        await t.b.failNextCall(with: BackendError.unexpected(status: 500), on: "runTree")
+        await m.complete()
+        // The write went through: the run moved on, only the reload failed.
+        #expect(m.detail?.state.current?.task.id == t.dotonbori)
+        #expect(m.current?.id == t.dotonbori)
+        #expect(m.notice == "加载失败")
+    }
+
+    @Test func timesShowTheDayOnlyOffTheCurrentDay() async throws {
+        // 2027-01-15 08:00 Shanghai.
+        let start = Date(timeIntervalSince1970: 1_799_971_200)
+        let t = try await started(start: start)
+        _ = try await t.b.updateTask(t.asakusa, UpdateTaskBody(startsAt: start.addingTimeInterval(86_400 + 3600)))
+        let m = RunModel(runId: t.run.id, backend: t.b)
+        await m.load()
+        #expect(m.timeText(m.steps[0]) == "08:00")
+        #expect(m.timeText(m.steps[2]) == "1/16 09:00")
+        await m.skip(t.dotonbori)
+        #expect(m.timeText(m.steps[1]) == nil)
     }
 }

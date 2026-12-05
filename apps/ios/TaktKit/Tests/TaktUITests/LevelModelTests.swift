@@ -310,7 +310,44 @@ private func names(_ m: LevelModel) -> [String] { m.items.map(\.name) }
 }
 
 @MainActor
+@Suite struct RunLevelTests {
+    @Test func doneAndSkipShowOnTheRow() async throws {
+        let (m, _) = try await osakaModel(inRun: true)
+        let (a, b) = (m.items[0].id, m.items[1].id)
+        await m.setDone(a, true)
+        #expect(m.items[0].completed)
+        await m.setSkipped(b, true)
+        #expect(m.items[1].skipped)
+        await m.setSkipped(b, false)
+        #expect(!m.items[1].skipped)
+        await m.setDone(a, false)
+        #expect(!m.items[0].completed)
+        #expect(m.notice == nil)
+    }
+
+    @Test func aRefusedStateChangeRollsBack() async throws {
+        let (m, backend) = try await osakaModel(inRun: true)
+        let a = m.items[0].id
+        await backend.failNextCall(with: BackendError.unexpected(status: 500), on: "skip")
+        await m.setSkipped(a, true)
+        #expect(!m.items[0].skipped)
+        #expect(m.notice == "保存失败")
+    }
+}
+
+@MainActor
 @Suite struct PlanModelTests {
+    @Test func aRunStartsAtItsOwnRoot() async throws {
+        let backend = await InMemoryBackend.sample()
+        let project = try await backend.projects()[0]
+        let run = try await backend.startRun(project.id, startsAt: Date(), name: nil)
+        let plan = PlanModel(project: project, run: run, backend: backend)
+        #expect(plan.path == [run.rootTaskId])
+        #expect(plan.isRun && plan.runs == nil)
+        let template = PlanModel(project: project, backend: backend)
+        #expect(!template.isRun && template.runs?.projectId == project.id)
+    }
+
     @Test func navigatesAnyDepthAndKeepsSelection() async throws {
         let backend = await InMemoryBackend.sample()
         let project = try await backend.projects()[0]

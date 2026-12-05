@@ -18,6 +18,8 @@ public final class PlanModel {
     private let backend: any TaktBackend
     /// Times and costs for the whole project; refreshed after every change on any level.
     public let schedule: ScheduleModel
+    /// 进行中: the project's runs (the template only; nil when showing a run).
+    public let runs: RunsModel?
     /// Level models by task id, kept so selection survives going back and forth.
     private var models: [String: LevelModel] = [:]
 
@@ -45,6 +47,7 @@ public final class PlanModel {
             travel: travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
         )
         self.path = [run?.rootTaskId ?? project.rootTaskId]
+        self.runs = run == nil ? RunsModel(projectId: project.id, backend: backend) : nil
     }
 
     /// The root of the tree shown: the run's, else the project template's.

@@ -350,6 +350,42 @@ public final class LevelModel {
         }
     }
 
+    // MARK: 执行: 完成 / 跳过
+
+    /// A run's step 完成 or not (the row's box). Optimistic: the box flips at once and flips back if the server
+    /// refuses; then the level is fetched again (a stage's state follows its steps).
+    public func setDone(_ id: String, _ done: Bool) async {
+        await setState(id, { $0.completed = done }) { b in
+            _ = done ? try await b.complete(id) : try await b.reopen(id)
+        }
+    }
+
+    /// 跳过 / 恢复 a run's step or stage (左滑). Optimistic, as `setDone`.
+    public func setSkipped(_ id: String, _ skipped: Bool) async {
+        await setState(id, { $0.skipped = skipped }) { b in
+            _ = skipped ? try await b.skip(id) : try await b.unskip(id)
+        }
+    }
+
+    private func setState(
+        _ id: String, _ apply: (inout TaskSummary) -> Void, _ write: (any TaktBackend) async throws -> Void
+    ) async {
+        guard let before = level, let i = before.children.firstIndex(where: { $0.id == id }) else { return }
+        notice = nil
+        var after = before
+        apply(&after.children[i])
+        level = after
+        do {
+            try await write(backend)
+        } catch {
+            if level?.children.first(where: { $0.id == id }) == after.children[i] { level = before }
+            notice = "保存失败"
+            return
+        }
+        await refresh()
+        await onChange?()
+    }
+
     // MARK: 新建
 
     /// Appends a task to this level. Prerequisites default to 行前订.

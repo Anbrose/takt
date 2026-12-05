@@ -45,7 +45,8 @@ public final class RunModel {
     public var steps: [Step] {
         guard let tree else { return [] }
         _ = travel.version // recomputed when real travel times land
-        return Self.steps(tree, current: detail?.state.current?.task.id, travel: travel)
+        // A finished run (by its last step or by hand) has no current step.
+        return Self.steps(tree, current: isFinished ? nil : detail?.state.current?.task.id, travel: travel)
     }
     public private(set) var busy = false
     /// Short, user-facing message for the last failure. Cleared on the next action.
@@ -61,12 +62,12 @@ public final class RunModel {
     public var current: Step? { steps.first { $0.state == .current } }
     /// The step after the current one (skipped steps are passed over).
     public var next: Step? {
-        guard let id = detail?.state.next?.step.task.id else { return nil }
+        guard !isFinished, let id = detail?.state.next?.step.task.id else { return nil }
         return steps.first { $0.id == id }
     }
 
     public var leg: Leg? {
-        guard let n = detail?.state.next else { return nil }
+        guard !isFinished, let n = detail?.state.next else { return nil }
         let point = { (t: RunTask) in t.lat.flatMap { lat in t.lng.map { GeoPoint(lat: lat, lng: $0) } } }
         guard let cur = detail?.state.current, let a = point(cur.task), let b = point(n.step.task) else {
             return Leg(km: n.km, minutes: nil)
@@ -76,6 +77,30 @@ public final class RunModel {
 
     /// The project's time zone (times show in it).
     public var timeZone: TimeZone { tree.flatMap { TimeZone(identifier: $0.project.timeZone) } ?? .current }
+
+    /// Steps done (completed or skipped) / all steps, as on the 进行中 list.
+    public var progress: (done: Int, total: Int) {
+        let s = steps
+        return (s.count { $0.state == .completed || $0.state == .skipped }, s.count)
+    }
+
+    /// "HH:mm" on the current step's day (else the first timed step's), "M/d HH:mm" on any other day; nil when the
+    /// step has no time.
+    public func timeText(_ step: Step) -> String? {
+        guard let time = step.time else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let day = (current ?? steps.first { $0.time != nil })?.time
+        let clock = Self.format("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", time, cal)
+        if let day, cal.isDate(time, inSameDayAs: day) { return clock }
+        return Self.format("\(month: .defaultDigits)/\(day: .defaultDigits) ", time, cal) + clock
+    }
+
+    private static func format(_ format: Date.FormatString, _ d: Date, _ cal: Calendar) -> String {
+        var style = Date.VerbatimFormatStyle(format: format, timeZone: cal.timeZone, calendar: cal)
+        style.locale = Locale(identifier: "en_US_POSIX")
+        return d.formatted(style)
+    }
 
     // MARK: Loading
 
@@ -125,18 +150,28 @@ public final class RunModel {
         await change { [runId] in try await $0.updateRun(runId, name: nil, startsAt: nil, finished: true) }
     }
 
-    /// One write, then the tree again (states and times changed with it). A failure keeps what is shown.
+    /// One write, then the tree again (states and times changed with it). A refused write keeps what is shown; a
+    /// write that went through shows at once, even if the tree then fails to load.
     private func change(_ write: @escaping (any TaktBackend) async throws -> RunDetail) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         notice = nil
+        let d: RunDetail
         do {
-            let d = try await write(backend)
-            show(d, try await backend.runTree(runId))
+            d = try await write(backend)
         } catch {
             log.error("run change failed: \(String(describing: error), privacy: .public)")
             notice = "保存失败"
+            return
+        }
+        detail = d
+        do {
+            let t = try await backend.runTree(runId)
+            tree = t
+        } catch {
+            log.error("run tree failed: \(String(describing: error), privacy: .public)")
+            notice = "加载失败"
         }
     }
 
