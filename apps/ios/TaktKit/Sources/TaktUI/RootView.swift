@@ -29,6 +29,10 @@ public struct RootView: View {
             case plan(PlanModel)
             /// `cue`: opened from a 查找 transcript hit, the player waits paused at this time.
             case note(NoteDetailModel, ImportDockModel, cue: Int?)
+            /// 订阅: every watched task.
+            case subscriptions(SubscriptionsModel)
+            /// One task's 消息, opened from 订阅.
+            case watch(WatchListItem, WatchModel, SubscriptionsModel)
         }
         let id = UUID()
         let kind: Kind
@@ -112,6 +116,7 @@ public struct RootView: View {
             ProjectListScreen(
                 app: app, theme: theme,
                 onSearch: { push(.search(SearchModel(backend: backend))) },
+                onSubscriptions: { push(.subscriptions(SubscriptionsModel(backend: backend))) },
                 onNotes: notesOn ? { push(.notes) } : nil,
                 onRecord: notesOn ? { record() } : nil
             )
@@ -152,6 +157,13 @@ public struct RootView: View {
             SearchScreen(model: search, onBack: pop, onOpen: openHit)
         case .plan(let plan):
             PlanScreen(plan: plan, theme: theme, onExit: pop)
+        case .subscriptions(let subs):
+            SubscriptionsScreen(model: subs, onBack: pop) { item in
+                push(.watch(item, subs.watchModel(for: item), subs))
+            }
+        case .watch(let item, let watch, _):
+            WatchScreen(
+                task: item.task, watch: watch, timeZone: TimeZone(identifier: item.timeZone) ?? .current, onBack: pop)
         case .notes:
             if #available(iOS 26, macOS 26, *), let notes {
                 NotesListScreen(notes: notes, onBack: pop, onOpen: openNote, onRecord: record)
@@ -178,6 +190,13 @@ public struct RootView: View {
         if routes.count == 1 && app.open == nil { listMounted = true }
         // A project opened from 查找 may have had its news read.
         if case .plan = routes.last?.kind { Task { await app.refreshNews(animation: Motion.fade) } }
+        // 消息 opened from 订阅 marks its news seen: the row's count and the project's dot go.
+        if case .watch(_, _, let subs) = routes.last?.kind {
+            Task {
+                await subs.load()
+                await app.refreshNews(animation: Motion.fade)
+            }
+        }
         // Next runloop: the screen below is laid out (drifted left, dimmed) before it slides back.
         DispatchQueue.main.async {
             withAnimation(pushAnimation) { _ = routes.popLast() }

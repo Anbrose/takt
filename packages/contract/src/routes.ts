@@ -336,6 +336,15 @@ export const routes = {
     status: 200,
     errors: [400, 503],
   },
+  listWatches: {
+    operationId: 'listWatches',
+    method: 'GET',
+    path: '/watches',
+    summary: 'Every watched task of the owner, with its project and level path',
+    response: S.WatchList,
+    status: 200,
+    errors: [],
+  },
   getWatch: {
     operationId: 'getWatch',
     method: 'GET',

@@ -115,4 +115,33 @@ final class WatchUITests: XCTestCase {
         let cleared = expectation(for: NSPredicate(format: "value == ''"), evaluatedWith: trip)
         wait(for: [cleared], timeout: 3)
     }
+
+    /// 订阅 from the menu: the watched task with its level path; tap reads 消息, swipe stops it after confirming.
+    func testSubscriptionsListsOpensAndStops() {
+        let menu = any("fab.menu")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let item = any("menu.subscriptions")
+        XCTAssertTrue(item.waitForExistence(timeout: 2))
+        item.tap()
+
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '道顿堀，大阪'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the watched task, with 大阪 as its path")
+        XCTAssertTrue(row.label.contains("1 条新消息"))
+        snap("订阅")
+
+        row.tap()
+        XCTAssertTrue(app.staticTexts["道顿堀"].waitForExistence(timeout: 3), "消息 of that task")
+        app.buttons["watch.back"].tap()
+        let seen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '道顿堀，大阪' AND NOT label CONTAINS '新消息'")).firstMatch
+        XCTAssertTrue(seen.waitForExistence(timeout: 3), "seen → count gone")
+
+        seen.swipeLeft()
+        app.buttons["停止"].firstMatch.tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label == '停止'")).element(boundBy: 0)
+        XCTAssertTrue(app.staticTexts["已收集的消息会一起删除"].waitForExistence(timeout: 2))
+        snap("订阅 · 确认停止")
+        confirm.tap()
+        XCTAssertTrue(gone(seen), "stopped → row gone")
+    }
 }

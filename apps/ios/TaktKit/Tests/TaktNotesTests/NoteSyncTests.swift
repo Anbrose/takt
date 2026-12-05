@@ -298,6 +298,7 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
     }
     func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
     func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
+    func watches() async throws -> [WatchListItem] { try await inner.watches() }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -417,6 +418,7 @@ private struct GatedBackend: TaktBackend {
     }
     func deleteWatch(_ taskId: String) async throws -> WatchView { try await inner.deleteWatch(taskId) }
     func seenWatch(_ taskId: String) async throws -> WatchView { try await inner.seenWatch(taskId) }
+    func watches() async throws -> [WatchListItem] { try await inner.watches() }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
