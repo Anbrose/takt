@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>进行中</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit}
+a{color:#C2185B}a:hover{color:#E6397C}
+.t-light{--bg:#FAF7F8;--surface:#FFFFFF;--text:#1A1A1D;--muted:#5F5660;--line:#EAD8E0;--accent:#E6397C;--accent-text:#C2185B;--fill:#C2185B;--onfill:#FFFFFF;--soft:#FCE6EF;--danger:#C62828}
+.t-dark{--bg:#1A1A1D;--surface:#25252A;--text:#F4F1F3;--muted:#B4ADB3;--line:#3A3A41;--accent:#E6397C;--accent-text:#FF8AB5;--fill:#F272A3;--onfill:#1A1A1D;--soft:#3A2230;--danger:#FF6B6B}
+.app, .app *{transition:background-color .28s ease,border-color .28s ease,color .28s ease,opacity .28s ease,transform .32s cubic-bezier(0.32,0.72,0,1)}
+@keyframes flow{to{stroke-dashoffset:-20}}
+@keyframes travel{0%{transform:translateY(0);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateY(76px);opacity:0}}
+@keyframes halo{0%{transform:scale(0.6);opacity:0.45}100%{transform:scale(2.2);opacity:0}}
+.tl .flow{animation:flow 900ms linear infinite}
+.tl .travel{animation:travel 1800ms cubic-bezier(0.45,0,0.55,1) infinite}
+.tl .halo{animation:halo 1800ms ease-out infinite}
+@media (prefers-reduced-motion: reduce){.app, .app *{transition:opacity .2s ease !important}.tl .flow,.tl .travel,.tl .halo{animation:none}}
+</style>
+</helmet>
+<div class="app {{themeCls}}" style="width: 2970px; height: 844px; box-sizing: border-box; display: flex; gap: 40px; background: transparent; color: var(--text); font-family: Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif">
+
+<!-- 1 · Project = 模板：只有耗时和花费，没有时刻；右上角「开始」；分段里的数字 = 进行中的数量 -->
+<section aria-label="规划（模板）" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; padding: 20px 16px 8px">
+    <span style="width: 28px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; margin-left: 8px">
+      <span style="font-size: 13px; font-weight: 600; color: var(--muted)">Project</span>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">日本旅行</h1>
+    </div>
+    <button type="button" aria-label="开始" onClick="{{openStart}}" style="width: 44px; height: 44px; border-radius: 22px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M6 4.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L6.9 3.7a.6.6 0 0 0-.9.5z"></path></svg></button>
+  </header>
+  <div role="tablist" aria-label="视图" style="position: relative; display: flex; margin: 4px 16px 10px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line)">
+    <span aria-hidden="true" style="position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 2); border-radius: 9px; background: var(--fill); transform: translateX({{segX}})"></span>
+    <button type="button" role="tab" aria-selected="{{segPlan}}" onClick="{{pickPlan}}" style="position: relative; flex: 1; min-height: 40px; border: none; background: transparent; color: {{segPlanFg}}; font-size: 14px; font-weight: 700; cursor: pointer">规划</button>
+    <button type="button" role="tab" aria-selected="{{segRuns}}" onClick="{{pickRuns}}" style="position: relative; flex: 1; min-height: 40px; border: none; background: transparent; color: {{segRunsFg}}; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px"><span>进行中</span><span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: {{segBadgeBg}}; color: {{segBadgeFg}}; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span></button>
+  </div>
+  <div style="flex: 1; padding: 0 16px; display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{tplRows}}" as="r" hint-placeholder-count="4">
+      <div style="display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 4px 4px 4px 16px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1.5px solid var(--line)">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 0">
+          <span style="display: flex; align-items: baseline; gap: 6px; font-size: 16px; font-weight: 600"><span style="color: var(--muted); font-weight: 500">{{r.num}}</span><span>{{r.name}}</span></span>
+          <span style="font-size: 13px; color: var(--muted)">{{r.meta}}</span>
+        </span>
+        <span style="flex: 0 0 44px; height: 44px; color: var(--muted); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 5h11M3.5 9h11M3.5 13h11"></path></svg></span>
+      </div>
+    </sc-for>
+  </div>
+  <div style="padding: 12px 16px 28px; display: flex; justify-content: space-between; font-size: 15px; font-weight: 700">
+    <span>9 小时 40 分</span>
+    <span>¥18,400</span>
+  </div>
+</section>
+
+<!-- 2 · 进行中：每次执行一行（名字 · 进度）；已完成收在下面，变淡 -->
+<section aria-label="进行中列表" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; padding: 20px 16px 8px">
+    <span style="width: 28px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; margin-left: 8px">
+      <span style="font-size: 13px; font-weight: 600; color: var(--muted)">Project</span>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">日本旅行</h1>
+    </div>
+    <button type="button" aria-label="开始" style="width: 44px; height: 44px; border-radius: 22px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M6 4.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L6.9 3.7a.6.6 0 0 0-.9.5z"></path></svg></button>
+  </header>
+  <div role="tablist" aria-label="视图" style="position: relative; display: flex; margin: 4px 16px 10px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line)">
+    <span aria-hidden="true" style="position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 2); border-radius: 9px; background: var(--fill); transform: translateX(100%)"></span>
+    <button type="button" role="tab" aria-selected="false" style="position: relative; flex: 1; min-height: 40px; border: none; background: transparent; color: var(--text); font-size: 14px; font-weight: 700; cursor: pointer">规划</button>
+    <button type="button" role="tab" aria-selected="true" style="position: relative; flex: 1; min-height: 40px; border: none; background: transparent; color: var(--onfill); font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px"><span>进行中</span><span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: var(--onfill); color: var(--fill); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span></button>
+  </div>
+  <div style="flex: 1; padding: 0 16px; display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{runs}}" as="r" hint-placeholder-count="2">
+      <div style="display: grid; grid-template-rows: {{r.rows}}; opacity: {{r.o}}; transition: grid-template-rows 300ms cubic-bezier(0.32, 0.72, 0, 1) 80ms, opacity 140ms ease">
+        <div style="min-height: 0; overflow: hidden">
+          <div style="position: relative; border-radius: 14px; overflow: hidden">
+            <button type="button" onClick="{{r.del}}" style="position: absolute; top: 0; right: 0; bottom: 0; width: {{r.delW}}; border: none; border-radius: 0 14px 14px 0; background: var(--danger); color: #FFFFFF; font-size: 15px; font-weight: 700; cursor: pointer; transition: width 320ms cubic-bezier(0.32, 0.72, 0, 1)">{{r.delLabel}}</button>
+            <button type="button" onClick="{{r.tap}}" aria-label="{{r.aria}}" style="position: relative; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); text-align: left; cursor: pointer; transform: translateX({{r.x}}); opacity: {{r.dim}}">
+              <span style="display: flex; align-items: center; gap: 8px; width: 100%">
+                <span style="flex: 1; font-size: 16px; font-weight: 600">{{r.name}}</span>
+                <sc-if value="{{r.dot}}" hint-placeholder-val="{{false}}">
+                  <span role="img" aria-label="有新消息" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent)"></span>
+                </sc-if>
+                <span style="font-size: 13px; font-weight: 600; color: var(--muted)">{{r.progress}}</span>
+              </span>
+              <span style="width: 100%; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden"><span style="display: block; height: 100%; width: {{r.pct}}; background: var(--accent)"></span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+    <div style="height: 8px"></div>
+    <sc-for list="{{doneRuns}}" as="r" hint-placeholder-count="2">
+      <div style="display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); opacity: 0.5; font-size: 15px; font-weight: 600">
+        <span style="flex: 1">{{r.name}}</span>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+      </div>
+    </sc-for>
+  </div>
+</section>
+
+<!-- 3 · 开始：只选日期和时间 -->
+<section aria-label="开始" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4)"></div>
+  <form style="position: absolute; left: 0; right: 0; bottom: 0; border-radius: 20px 20px 0 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 28px; background: var(--surface); box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18); transform: translateY({{sheetY}})">
+    <h2 style="margin: 0; font-size: 18px; font-weight: 700">开始</h2>
+    <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)">
+      <span>开始时间</span>
+      <input type="datetime-local" value="2026-12-20T08:00" style="height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400">
+    </label>
+    <button type="button" onClick="{{closeStart}}" style="min-height: 52px; margin-top: 4px; border-radius: 14px; border: none; background: var(--fill); color: var(--onfill); font-size: 16px; font-weight: 700; cursor: pointer">开始</button>
+  </form>
+</section>
+
+<!-- 4 · 执行：一条时间线。完成的在上方缩小变淡，当前居中，接下来的在下方隐约可见；当前与下一步之间是流动的连线 -->
+<section aria-label="执行" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; padding: 20px 16px 4px">
+    <span style="width: 28px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; margin-left: 8px">
+      <span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">12/20</h1>
+    </div>
+    <span style="font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted)">{{progress}}</span>
+    <button type="button" aria-label="编辑" style="width: 44px; height: 44px; border: none; background: transparent; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 5h11M3.5 9h11M3.5 13h11"></path></svg></button>
+  </header>
+
+  <div class="tl" style="position: relative; flex: 1; overflow: hidden">
+    <!-- 轨道：已走过的一段是实色 -->
+    <span aria-hidden="true" style="position: absolute; left: 35px; top: 0; bottom: 0; width: 2px; background: var(--line)"></span>
+    <span aria-hidden="true" style="position: absolute; left: 35px; top: 0; width: 2px; height: {{railDone}}; background: var(--accent); opacity: 0.55; transition: height 420ms cubic-bezier(0.32, 0.72, 0, 1)"></span>
+
+    <!-- 当前 → 下一步：流动虚线 + 移动的光点 -->
+    <svg aria-hidden="true" width="12" height="76" viewBox="0 0 12 76" style="position: absolute; left: 30px; top: 330px; opacity: {{linkO}}; transition: opacity 300ms ease">
+      <line class="flow" x1="6" y1="0" x2="6" y2="76" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 7"></line>
+      <circle class="travel" cx="6" cy="0" r="4" fill="var(--accent)"></circle>
+    </svg>
+
+    <sc-for list="{{tl}}" as="t" hint-placeholder-count="6">
+      <div style="position: absolute; left: 16px; right: 16px; top: 0; transform: translateY({{t.y}}) scale({{t.s}}); transform-origin: 20px 0; opacity: {{t.o}}; transition: transform 460ms cubic-bezier(0.32, 0.72, 0, 1), opacity 320ms ease; pointer-events: {{t.pe}}">
+        <!-- 连线上的路程：只在「接下来」那一项上显示，换步时交叉淡入 -->
+        <span style="position: absolute; left: 36px; top: -46px; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: var(--soft); color: var(--accent-text); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: {{t.legO}}; transition: opacity 300ms ease"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="1.5" width="8" height="9" rx="2"></rect><path d="M3 7h8M5 12.5l-1 1M9 12.5l1 1"></path></svg>{{t.leg}}</span>
+
+        <!-- 轨道上的节点 -->
+        <span aria-hidden="true" style="position: absolute; left: 10px; top: {{t.nodeTop}}; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; transition: top 460ms cubic-bezier(0.32, 0.72, 0, 1)">
+          <span style="position: absolute; inset: 0; opacity: {{t.haloO}}; transition: opacity 300ms ease"><span class="halo" style="position: absolute; inset: 0; border-radius: 50%; background: var(--accent)"></span></span>
+          <span style="position: relative; width: {{t.dot}}; height: {{t.dot}}; box-sizing: border-box; border-radius: 50%; border: 2px solid {{t.nodeBorder}}; background: {{t.nodeBg}}; color: var(--onfill); display: flex; align-items: center; justify-content: center; transition: width 420ms cubic-bezier(0.32, 0.72, 0, 1), height 420ms cubic-bezier(0.32, 0.72, 0, 1), background-color 300ms ease, border-color 300ms ease">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: {{t.checkO}}; transition: opacity 240ms ease"><path d="M2 5.2l2 2L8 3"></path></svg>
+          </span>
+        </span>
+
+        <!-- 卡片：当前展开；其余收起成一行 -->
+        <div style="margin-left: 40px; box-sizing: border-box; display: flex; flex-direction: column; padding: {{t.pad}}; border-radius: 18px; background: {{t.bg}}; border: 1.5px solid {{t.border}}; box-shadow: {{t.shadow}}; transition: padding 420ms cubic-bezier(0.32, 0.72, 0, 1), background-color 300ms ease, border-color 300ms ease, box-shadow 420ms ease">
+          <div style="display: flex; align-items: baseline; gap: 10px">
+            <span style="flex: 1; min-width: 0; font-size: {{t.fs}}; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: {{t.deco}}; transition: font-size 420ms cubic-bezier(0.32, 0.72, 0, 1)">{{t.name}}</span>
+            <span style="font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: {{t.timeFg}}">{{t.time}}</span>
+          </div>
+          <div style="display: grid; grid-template-rows: {{t.placeRows}}; opacity: {{t.placeO}}; transition: grid-template-rows 420ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms ease">
+            <div style="min-height: 0; overflow: hidden">
+              <span style="display: flex; align-items: center; gap: 5px; padding-top: 6px; font-size: 13px; color: var(--muted)"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 13s4.5-4 4.5-7.5a4.5 4.5 0 0 0-9 0C2.5 9 7 13 7 13z"></path><circle cx="7" cy="5.5" r="1.5"></circle></svg><span>{{t.place}}</span></span>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-rows: {{t.actRows}}; opacity: {{t.actO}}; transition: grid-template-rows 420ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms ease {{t.actDelay}}">
+            <div style="min-height: 0; overflow: hidden">
+              <div style="display: flex; gap: 8px; padding-top: 16px">
+                <button type="button" onClick="{{skip}}" aria-label="跳过" tabindex="{{t.tab}}" style="flex: 0 0 52px; min-height: 52px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5l7 5-7 5z"></path><path d="M15.5 5v10"></path></svg></button>
+                <button type="button" onClick="{{done}}" tabindex="{{t.tab}}" style="flex: 1; min-height: 52px; border-radius: 14px; border: none; background: var(--fill); color: var(--onfill); font-size: 17px; font-weight: 700; cursor: pointer">完成</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+
+    <!-- 全部完成：从当前位置淡入 -->
+    <div style="position: absolute; left: 56px; right: 16px; top: 150px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 16px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--accent); opacity: {{finO}}; transform: scale({{finS}}); transition: opacity 320ms ease, transform 460ms cubic-bezier(0.32, 0.72, 0, 1); pointer-events: {{finPE}}">
+      <span style="width: 56px; height: 56px; border-radius: 28px; background: var(--soft); color: var(--accent-text); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13.5l4.5 4.5L20 8"></path></svg></span>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 700">全部完成</h2>
+    </div>
+
+    <!-- 上下两端渐隐，暗示还有更多 -->
+    <span aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: 72px; background: linear-gradient(var(--bg), transparent)"></span>
+    <span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(transparent, var(--bg))"></span>
+  </div>
+
+  <div style="position: absolute; left: 16px; bottom: 24px">
+    <button type="button" onClick="{{prev}}" disabled="{{prevOff}}" style="min-height: 44px; padding: 0 14px 0 10px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); color: var(--accent-text); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; opacity: {{prevO}}">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l4-4 4 4"></path></svg>
+      <span>上一项</span>
+    </button>
+  </div>
+</section>
+
+<!-- 5 · 执行里编辑：同一套列表；有时刻；跳过的变淡划线；长按拖动可进别的阶段；+ 临时加步骤 -->
+<section aria-label="执行里编辑" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; padding: 20px 16px 12px">
+    <span style="width: 28px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; margin-left: 8px">
+      <span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行 12/20</span>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">第 3 天</h1>
+    </div>
+  </header>
+  <div style="flex: 1; padding: 4px 16px; display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{runRows}}" as="r" hint-placeholder-count="5">
+      <div style="position: relative; border-radius: 14px; overflow: hidden">
+        <button type="button" onClick="{{r.toggleSkip}}" style="position: absolute; top: 0; right: 0; bottom: 0; width: {{r.skipW}}; border: none; border-radius: 0 14px 14px 0; background: var(--muted); color: var(--bg); font-size: 15px; font-weight: 700; cursor: pointer; transition: width 320ms cubic-bezier(0.32, 0.72, 0, 1)">{{r.skipLabel}}</button>
+        <div onClick="{{r.tap}}" style="position: relative; display: flex; align-items: center; gap: 2px; min-height: 64px; padding: 4px 4px 4px 2px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1.5px solid {{r.border}}; transform: translateX({{r.x}}) scale({{r.lift}}); box-shadow: {{r.shadow}}; opacity: {{r.o}}; cursor: pointer">
+          <span style="flex: 0 0 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 6px; border: 1.5px solid {{r.boxBorder}}; background: {{r.boxBg}}; color: var(--onfill); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{r.mark}}</span></span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 0">
+            <span style="display: flex; align-items: baseline; gap: 6px; font-size: 16px; font-weight: 600; text-decoration: {{r.deco}}"><span style="color: var(--muted); font-weight: 500">{{r.num}}</span><span>{{r.name}}</span></span>
+            <span style="font-size: 13px; color: var(--muted)">{{r.time}}</span>
+          </span>
+          <sc-if value="{{r.count}}" hint-placeholder-val="{{false}}">
+            <span style="flex: 0 0 auto; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 12px; background: var(--accent); color: #FFFFFF; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{r.count}}</span></span>
+          </sc-if>
+          <span style="flex: 0 0 44px; height: 44px; color: var(--muted); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 5h11M3.5 9h11M3.5 13h11"></path></svg></span>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <button type="button" aria-label="加步骤" style="position: absolute; right: 20px; bottom: 32px; width: 56px; height: 56px; border-radius: 28px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.18)"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M11 4v14M4 11h14"></path></svg></button>
+</section>
+
+<!-- 6 · 执行里编辑一步：开始时间 + 监测（模板里没有这两块） -->
+<section aria-label="编辑步骤" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4)"></div>
+  <form style="position: absolute; left: 0; right: 0; bottom: 0; border-radius: 20px 20px 0 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 28px; background: var(--surface); box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18)">
+    <h2 style="margin: 0; font-size: 18px; font-weight: 700">编辑任务</h2>
+    <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)">
+      <span>名称</span>
+      <input type="text" value="富士山五合目" style="height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400">
+    </label>
+    <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)">
+      <span>地点</span>
+      <input type="text" value="富士山五合目" style="height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400">
+    </label>
+    <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)">
+      <span>开始时间</span>
+      <input type="datetime-local" value="2026-12-20T10:00" style="height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400">
+    </label>
+    <div style="display: flex; align-items: center; gap: 8px; min-height: 44px">
+      <span style="flex: 0 0 auto; color: var(--accent-text); display: flex"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="1.6" fill="currentColor"></circle><path d="M5.6 12.4a4.8 4.8 0 0 1 0-6.8M12.4 5.6a4.8 4.8 0 0 1 0 6.8M3.3 14.7a8 8 0 0 1 0-11.4M14.7 3.3a8 8 0 0 1 0 11.4"></path></svg></span>
+      <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 700; line-height: 1.35">使用AI获取关于「富士山五合目」的信息</span>
+      <button type="button" role="switch" aria-checked="{{watchOn}}" aria-label="使用AI获取关于「富士山五合目」的信息" onClick="{{toggleWatch}}" style="flex: 0 0 52px; width: 52px; height: 32px; border-radius: 16px; border: none; padding: 3px; background: {{swBg}}; cursor: pointer; display: flex">
+        <span style="width: 26px; height: 26px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transform: translateX({{swX}})"></span>
+      </button>
+    </div>
+    <button type="button" style="min-height: 52px; margin-top: 4px; border-radius: 14px; border: none; background: var(--fill); color: var(--onfill); font-size: 16px; font-weight: 700; cursor: pointer">保存</button>
+  </form>
+</section>
+
+<!-- 7 · 全部完成：上一项仍可回退；已完成的执行只读 -->
+<section aria-label="全部完成" style="flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; padding: 20px 16px 8px">
+    <span style="width: 28px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; margin-left: 8px">
+      <span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">11/02</h1>
+    </div>
+  </header>
+  <div style="flex: 1; padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted)">
+        <span>9 / 9</span>
+      </div>
+      <div style="height: 6px; border-radius: 3px; background: var(--line); overflow: hidden">
+        <div style="height: 100%; width: 100%; background: var(--accent)"></div>
+      </div>
+    </div>
+    <section style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line)">
+      <span style="width: 56px; height: 56px; border-radius: 28px; background: var(--soft); color: var(--accent-text); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13.5l4.5 4.5L20 8"></path></svg></span>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 700">全部完成</h2>
+    </section>
+    <button type="button" style="align-self: flex-start; min-height: 44px; padding: 0; border: none; background: transparent; color: var(--accent-text); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3L5 7l4 4"></path></svg>
+      <span>上一项</span>
+    </button>
+  </div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":2970,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { seg: 0, sheet: true, cur: 5, tlSkipped: [], swiped: 'r3', skipped: ['r3'], lifted: 'r5', gone: [], swipedRun: null, confirm: false, watchOn: true };
+  }
+  renderVals() {
+    var s = this.state, self = this;
+    var steps = [
+      { name: '河口湖站', place: '河口湖站', time: '08:30' },
+      { name: '富士急乐园', place: '富士急乐园', time: '09:10' },
+      { name: '富士山五合目', place: '富士山五合目', time: '10:00' },
+      { name: '忍野八海', place: '忍野八海', time: '14:00' },
+      { name: '回东京', place: '新宿站', time: '17:30' }
+    ];
+    var total = 9;
+    var doneCount = 5;
+    var tlSteps = [
+      { name: '成田机场 T2', place: '成田机场', time: '12/18 07:00' },
+      { name: '浅草寺', place: '浅草', time: '12/18 13:30', leg: '58 km · 1 小时 10 分' },
+      { name: '东京塔', place: '芝公园', time: '12/18 16:00', leg: '6 km · 25 分' },
+      { name: '河口湖站', place: '河口湖站', time: '08:30', leg: '110 km · 1 小时 50 分' },
+      { name: '富士急乐园', place: '富士急乐园', time: '09:10', leg: '2 km · 8 分' },
+      { name: '富士山五合目', place: '富士山五合目', time: '10:00', leg: '28 km · 45 分' },
+      { name: '忍野八海', place: '忍野八海', time: '14:00', leg: '24 km · 40 分' },
+      { name: '温泉', place: '山中湖', time: '16:00', leg: '9 km · 15 分' },
+      { name: '回东京', place: '新宿站', time: '17:30', leg: '100 km · 1 小时 40 分' }
+    ];
+    var runs = [
+      { id: 'a', name: '日本旅行 12/20', done: doneCount, dot: true },
+      { id: 'b', name: '日本旅行 3/14', done: 0, dot: false }
+    ];
+    return {
+      themeCls: (this.props.dark ?? false) ? 't-dark' : 't-light',
+      segX: s.seg === 0 ? '0%' : '100%',
+      segPlan: s.seg === 0, segRuns: s.seg === 1,
+      segPlanFg: s.seg === 0 ? 'var(--onfill)' : 'var(--text)',
+      segRunsFg: s.seg === 1 ? 'var(--onfill)' : 'var(--text)',
+      segBadgeBg: s.seg === 1 ? 'var(--onfill)' : 'var(--fill)',
+      segBadgeFg: s.seg === 1 ? 'var(--fill)' : 'var(--onfill)',
+      pickPlan: function () { self.setState({ seg: 0 }); },
+      pickRuns: function () { self.setState({ seg: 1 }); },
+      openStart: function () { self.setState({ sheet: true }); },
+      closeStart: function () { self.setState({ sheet: !s.sheet }); },
+      sheetY: s.sheet ? '0px' : '110%',
+      tplRows: [
+        { num: '1', name: '第 1 天', meta: '3 小时 20 分 · ¥6,200' },
+        { num: '2', name: '第 2 天', meta: '2 小时 50 分 · ¥4,800' },
+        { num: '3', name: '第 3 天', meta: '3 小时 30 分 · ¥7,400' }
+      ],
+      runs: runs.map(function (r) {
+        var gone = s.gone.indexOf(r.id) >= 0;
+        var sw = s.swipedRun === r.id;
+        var w = sw ? (s.confirm ? 116 : 80) : 0;
+        return {
+          name: r.name, dot: r.dot,
+          progress: r.done + ' / ' + total,
+          pct: Math.round(r.done / total * 100) + '%',
+          aria: r.name + '，' + r.done + ' / ' + total + (r.dot ? '，有新消息' : ''),
+          rows: gone ? '0fr' : '1fr', o: gone ? 0 : 1, dim: 1,
+          x: '-' + w + 'px', delW: w + 'px',
+          delLabel: s.confirm && sw ? '确认删除' : '删除',
+          // On the canvas a tap stands in for the left swipe; in the app a tap opens the run.
+          tap: function () { self.setState({ swipedRun: sw ? null : r.id, confirm: false }); },
+          del: function () {
+            if (!s.confirm) self.setState({ confirm: true });
+            else self.setState({ gone: s.gone.concat([r.id]), swipedRun: null, confirm: false });
+          }
+        };
+      }),
+      doneRuns: [{ name: '日本旅行 11/02' }, { name: '日本旅行 8/09' }],
+      progress: Math.min(s.cur, tlSteps.length) + ' / ' + tlSteps.length,
+      railDone: (s.cur >= tlSteps.length ? 1000 : 160) + 'px',
+      linkO: s.cur < tlSteps.length - 1 ? 1 : 0,
+      tl: tlSteps.map(function (t, i) {
+        var d = i - s.cur;
+        var fin = s.cur >= tlSteps.length;
+        var y, sc, o;
+        if (d < 0) { y = 150 - 8 - 46 * (-d) - (fin ? 0 : 0); sc = 0.94; o = [0, 0.6, 0.38, 0.2][Math.min(-d, 3)] || 0; if (-d > 3) o = 0; }
+        else if (d === 0) { y = 150; sc = 1; o = 1; }
+        else if (d === 1) { y = 406; sc = 1; o = 0.92; }
+        else { y = 406 + 84 + (d - 2) * 50; sc = 0.97; o = [0.5, 0.3, 0.15][d - 2] || 0; }
+        var cur = d === 0, nxt = d === 1, past = d < 0;
+        var skipped = s.tlSkipped.indexOf(i) >= 0;
+        return {
+          y: y + 'px', s: sc, o: o, pe: cur ? 'auto' : 'none',
+          name: t.name, time: t.time, place: t.place,
+          leg: t.leg || '', legO: nxt && t.leg ? 1 : 0,
+          nodeTop: cur ? '22px' : (nxt ? '16px' : '10px'),
+          dot: cur ? '20px' : (past ? '16px' : '12px'),
+          nodeBg: past ? (skipped ? 'var(--muted)' : 'var(--accent)') : (cur ? 'var(--surface)' : 'var(--bg)'),
+          nodeBorder: past ? (skipped ? 'var(--muted)' : 'var(--accent)') : (cur ? 'var(--accent)' : 'var(--line)'),
+          checkO: past && !skipped ? 1 : 0,
+          haloO: cur ? 1 : 0,
+          pad: cur ? '20px 18px 18px' : (nxt ? '14px 16px' : '8px 4px'),
+          bg: cur || nxt ? 'var(--surface)' : 'transparent',
+          border: cur ? 'var(--accent)' : (nxt ? 'var(--line)' : 'transparent'),
+          shadow: cur ? '0 12px 32px rgba(194, 24, 91, 0.16)' : '0 0 0 rgba(0,0,0,0)',
+          fs: cur ? '24px' : (nxt ? '18px' : '15px'),
+          deco: skipped ? 'line-through' : 'none',
+          timeFg: cur ? 'var(--accent-text)' : 'var(--muted)',
+          placeRows: cur || nxt ? '1fr' : '0fr', placeO: cur || nxt ? 1 : 0,
+          actRows: cur ? '1fr' : '0fr', actO: cur ? 1 : 0, actDelay: cur ? '120ms' : '0ms',
+          tab: cur ? '0' : '-1'
+        };
+      }),
+      finO: s.cur >= tlSteps.length ? 1 : 0,
+      finS: s.cur >= tlSteps.length ? 1 : 0.92,
+      finPE: s.cur >= tlSteps.length ? 'auto' : 'none',
+      done: function () { self.setState({ cur: Math.min(s.cur + 1, tlSteps.length) }); },
+      skip: function () { self.setState({ tlSkipped: s.tlSkipped.concat([s.cur]), cur: Math.min(s.cur + 1, tlSteps.length) }); },
+      prev: function () {
+        var c = Math.max(s.cur - 1, 0);
+        self.setState({ cur: c, tlSkipped: s.tlSkipped.filter(function (x) { return x !== c; }) });
+      },
+      prevOff: s.cur === 0,
+      prevO: s.cur === 0 ? 0.4 : 1,
+      runRows: [
+        { id: 'r1', name: '河口湖站', time: '08:30', done: true },
+        { id: 'r2', name: '富士急乐园', time: '09:10', done: true },
+        { id: 'r3', name: '富士山五合目', time: '10:00', count: '3' },
+        { id: 'r4', name: '忍野八海', time: '14:00' },
+        { id: 'r5', name: '温泉', time: '16:00 · 临时' }
+      ].map(function (r, i) {
+        var skipped = s.skipped.indexOf(r.id) >= 0;
+        var sw = s.swiped === r.id;
+        var lifted = s.lifted === r.id;
+        return {
+          num: String(i + 1), name: r.name, time: r.time, count: r.count || false,
+          mark: r.done ? '✓' : '',
+          boxBg: r.done ? 'var(--fill)' : 'transparent',
+          boxBorder: r.done ? 'var(--fill)' : 'var(--line)',
+          deco: skipped ? 'line-through' : 'none',
+          o: skipped ? 0.45 : 1,
+          border: lifted ? 'var(--accent)' : 'var(--line)',
+          lift: lifted ? 1.03 : 1,
+          shadow: lifted ? '0 10px 24px rgba(0,0,0,0.18)' : 'none',
+          x: sw ? '-80px' : '0px', skipW: sw ? '80px' : '0px',
+          skipLabel: skipped ? '恢复' : '跳过',
+          // On the canvas a tap stands in for the left swipe.
+          tap: function () { self.setState({ swiped: sw ? null : r.id }); },
+          toggleSkip: function () {
+            self.setState({
+              skipped: skipped ? s.skipped.filter(function (x) { return x !== r.id; }) : s.skipped.concat([r.id]),
+              swiped: null
+            });
+          }
+        };
+      }),
+      watchOn: s.watchOn,
+      swBg: s.watchOn ? 'var(--fill)' : 'var(--line)',
+      swX: s.watchOn ? '20px' : '0px',
+      toggleWatch: function () { self.setState({ watchOn: !s.watchOn }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
