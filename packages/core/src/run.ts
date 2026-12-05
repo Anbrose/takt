@@ -79,9 +79,10 @@ export function describeNext(cur: RunStep, nxt: RunStep): NextStep {
   };
 }
 
-/** Run mode state: the current step is the first leaf (in plan order) not yet completed. */
+/** Run mode state: the current step is the first leaf (in plan order) not yet completed.
+ * Skipped leaves are not steps. */
 export function runView(topLevel: readonly TaskNode[]): RunView {
-  const steps = flattenLeaves(topLevel);
+  const steps = flattenLeaves(topLevel).filter((s) => !s.task.skipped);
   const found = steps.findIndex((s) => !s.task.completed);
   const index = found < 0 ? steps.length : found;
   const current = steps[index] ?? null;

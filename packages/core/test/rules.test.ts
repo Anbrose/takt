@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import cases from '@takt/fixtures/cases.json' with { type: 'json' };
 import {
   EXACT_LIMIT,
+  flattenLeaves,
   fillSlots,
   isPermutation,
   moveItem,
@@ -177,5 +179,54 @@ describe('runView (arbitrary depth)', () => {
     const v = runView(t);
     expect(v).toMatchObject({ finished: true, index: 4, total: 4, current: null, next: null });
     expect(v.previous!.task.id).toBe('d1');
+  });
+});
+
+describe('runView skipped', () => {
+  const seq = cases.run.sequence;
+  type Node = ReturnType<typeof tripTree>[number];
+  const find = (ns: Node[], id: string): Node | undefined => {
+    for (const n of ns) {
+      const r = n.id === id ? n : find(n.children, id);
+      if (r) return r;
+    }
+  };
+  const mark = (n: Node) => {
+    n.skipped = true;
+    n.children.forEach(mark);
+  };
+
+  it('a skipped leaf is not a step', () => {
+    const t = tripTree();
+    find(t, seq[0]!)!.completed = true;
+    find(t, seq[1]!)!.skipped = true;
+    const v = runView(t);
+    expect(v.current!.task.id).toBe(seq[2]);
+    expect(v.total).toBe(seq.length - 1);
+    expect(v.index).toBe(1);
+    expect(v.previous!.task.id).toBe(seq[0]);
+  });
+
+  it('a skipped stage drops all its leaves', () => {
+    const t = tripTree();
+    const stage = t.find((n) => n.children.length > 0)!;
+    const ids = new Set(flattenLeaves([stage]).map((s) => s.task.id));
+    mark(stage);
+    const v = runView(t);
+    const shown = [v.current, v.next?.step, ...v.later].filter(Boolean).map((s) => s!.task.id);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.some((id) => ids.has(id))).toBe(false);
+    expect(v.total).toBe(seq.length - ids.size);
+  });
+
+  it('finished when every leaf is completed or skipped', () => {
+    const t = tripTree();
+    find(t, seq[0]!)!.skipped = true;
+    for (const s of flattenLeaves(t)) if (s.task.id !== seq[0]) s.task.completed = true;
+    const v = runView(t);
+    expect(v.finished).toBe(true);
+    expect(v.current).toBeNull();
+    expect(v.total).toBe(seq.length - 1);
+    expect(v.previous!.task.id).toBe(seq[seq.length - 1]);
   });
 });
