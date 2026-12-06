@@ -654,6 +654,31 @@ public actor InMemoryBackend: TaktBackend {
         return try watchView(taskId)
     }
 
+    public func watches() async throws -> [WatchListItem] {
+        try check("watches")
+        let now = Date()
+        var out: [WatchListItem] = []
+        for id in watches.keys {
+            guard let task = decorated(id) else { continue }
+            var chain: [String] = []
+            var cur = nodes[id]?.parent
+            while let c = cur, let n = nodes[c] { chain.insert(c, at: 0); cur = n.parent }
+            guard let root = chain.first, let run = runRows.first(where: { $0.rootTaskId == root }),
+                let project = projectList.first(where: { $0.id == run.projectId })
+            else { continue }
+            out.append(WatchListItem(
+                projectId: project.id, projectName: project.name, runId: run.id, runName: run.name,
+                timeZone: project.timeZone,
+                path: chain.dropFirst().compactMap { nodes[$0]?.summary.name }, task: task,
+                ended: run.finishedAt != nil || ((task.startsAt.map { $0 <= now }) ?? true)))
+        }
+        return out.sorted { a, b in
+            if a.ended != b.ended { return !a.ended }
+            let x = a.task.startsAt ?? .distantPast, y = b.task.startsAt ?? .distantPast
+            return a.ended ? x > y : x < y
+        }
+    }
+
     /// Test / demo hook: the tick found this news for a watched task (unseen, newest). No-op without a watch.
     public func addWatchItem(
         taskId: String, keyword: String, summary: String, url: String, source: String, publishedAt: Date? = nil

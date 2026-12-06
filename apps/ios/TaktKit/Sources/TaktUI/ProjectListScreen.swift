@@ -9,6 +9,7 @@ struct ProjectListScreen: View {
     @Bindable var app: AppModel
     @Binding var theme: ThemeChoice
     var onSearch: () -> Void = {}
+    var onSubscriptions: () -> Void = {}
     /// nil hides 笔记 / 录音 (before iOS 26).
     var onNotes: (() -> Void)?
     var onRecord: (() -> Void)?
@@ -56,12 +57,13 @@ struct ProjectListScreen: View {
     // MARK: 悬浮按钮 menu
 
     private enum DialItem: Int, CaseIterable {
-        case search, notes, record, new
+        case search, notes, subscriptions, record, new
 
         var title: String {
             switch self {
             case .search: "查找"
             case .notes: "笔记"
+            case .subscriptions: "订阅"
             case .record: "录音"
             case .new: "新建 Project"
             }
@@ -71,6 +73,7 @@ struct ProjectListScreen: View {
             switch self {
             case .search: "magnifyingglass"
             case .notes: "doc.text"
+            case .subscriptions: "sparkles"
             case .record: "mic"
             case .new: "folder.badge.plus"
             }
@@ -80,6 +83,7 @@ struct ProjectListScreen: View {
             switch self {
             case .search: "menu.search"
             case .notes: "menu.notes"
+            case .subscriptions: "menu.subscriptions"
             case .record: "menu.record"
             case .new: "menu.new"
             }
@@ -186,6 +190,7 @@ struct ProjectListScreen: View {
         setDial(false)
         switch item {
         case .search: onSearch()
+        case .subscriptions: onSubscriptions()
         case .notes: onNotes?()
         case .record: onRecord?()
         case .new: show(.new)

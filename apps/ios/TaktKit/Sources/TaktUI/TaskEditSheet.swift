@@ -68,6 +68,8 @@ private struct TaskEditForm: View {
     @State private var draft = KeywordDraft()
     @State private var saving = false
     @State private var contentHeight: CGFloat = 0
+    /// Closing the AI section folds the form 80 ms late, after its content has started fading.
+    @State private var foldDelay: Double = 0
     @FocusState private var focus: Field?
 
     init(
@@ -94,7 +96,7 @@ private struct TaskEditForm: View {
             content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                 // The sheet's top edge follows the content (监测 folding open) instead of jumping.
                 if contentHeight == 0 { contentHeight = h } else {
-                    withAnimation(reduce ? Motion.fade : Motion.collapse) { contentHeight = h }
+                    withAnimation(reduce ? Motion.fade : Motion.collapse.delay(foldDelay)) { contentHeight = h }
                 }
             }
         }
@@ -112,7 +114,10 @@ private struct TaskEditForm: View {
             await watch.load()
             withAnimation(reduce ? Motion.fade : Motion.collapse) { watchOn = watch.isWatching }
         }
-        .onChange(of: startsAt) { _, s in watch.startsAt = s }
+        .onChange(of: startsAt) { _, s in
+            foldDelay = 0
+            withAnimation(reduce ? Motion.fade : Motion.collapse) { watch.startsAt = s }
+        }
     }
 
     private var content: some View {
@@ -128,7 +133,7 @@ private struct TaskEditForm: View {
             if plan.isRun {
                 startField
                 WatchSection(
-                    watch: watch, on: $watchOn, draft: draft,
+                    watch: watch, on: watchSwitch, taskName: shownName, draft: draft,
                     onMessages: { onMessages(watch) })
             }
             WideButton(title: "保存", kind: .primary, height: 52, busy: saving, action: save)
@@ -136,6 +141,19 @@ private struct TaskEditForm: View {
                 .padding(.top, 4)
         }
         .padding(EdgeInsets(top: 20, leading: Metrics.gutter, bottom: 12, trailing: Metrics.gutter))
+    }
+
+    /// The switch flips inside one transaction, so the section, 保存 and the sheet's height all move together.
+    private var watchSwitch: Binding<Bool> {
+        Binding { watchOn } set: { on in
+            foldDelay = on || reduce ? 0 : 0.08
+            withAnimation(reduce ? Motion.fade : Motion.collapse.delay(foldDelay)) { watchOn = on }
+        }
+    }
+
+    private var shownName: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? task.name : n
     }
 
     // MARK: 开始时间

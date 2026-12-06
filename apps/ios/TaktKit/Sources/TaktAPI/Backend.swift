@@ -32,6 +32,8 @@ public typealias RunStep = Components.Schemas.RunStep
 public typealias RunTask = Components.Schemas.RunTask
 public typealias NextStep = Components.Schemas.NextStep
 public typealias TaskPrerequisite = Components.Schemas.TaskPrerequisite
+public typealias WatchList = Components.Schemas.WatchList
+public typealias WatchListItem = Components.Schemas.WatchListItem
 
 /// Task fields an edit can remove. The generated encoder drops nil, so a cleared field is sent
 /// as an explicit JSON `null` instead (see `ClearFieldsMiddleware`).
@@ -177,6 +179,8 @@ public protocol TaktBackend: Sendable {
     func skip(_ taskId: String) async throws -> RunDetail
     /// 恢复 a skipped run task (reopens a finished run).
     func unskip(_ taskId: String) async throws -> RunDetail
+    /// Every watched task: upcoming soonest first, then ended (latest first).
+    func watches() async throws -> [WatchListItem]
 }
 
 extension TaktBackend {
@@ -595,6 +599,13 @@ public struct LiveBackend: TaktBackend {
         case .ok(let r): return try r.body.json
         case .notFound(let r): throw err(404, try r.body.json)
         case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func watches() async throws -> [WatchListItem] {
+        switch try await client.listWatches() {
+        case .ok(let r): return try r.body.json.items
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }

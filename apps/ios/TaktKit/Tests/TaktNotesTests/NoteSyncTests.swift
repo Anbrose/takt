@@ -312,6 +312,7 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
     func reopen(_ taskId: String) async throws -> RunDetail { try await inner.reopen(taskId) }
     func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
     func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
+    func watches() async throws -> [WatchListItem] { try await inner.watches() }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -445,6 +446,7 @@ private struct GatedBackend: TaktBackend {
     func reopen(_ taskId: String) async throws -> RunDetail { try await inner.reopen(taskId) }
     func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
     func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
+    func watches() async throws -> [WatchListItem] { try await inner.watches() }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }

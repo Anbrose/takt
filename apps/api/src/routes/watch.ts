@@ -5,10 +5,10 @@ import type { Db } from '../db/client.ts';
 import { projects, runs, taskWatches, tasks, watchItems } from '../db/schema.ts';
 import { HttpError, route, type ResolveOwner } from '../http.ts';
 import { assertWritable } from '../services/runs.ts';
-import { loadTask, loadTree } from '../services/tree.ts';
+import { breadcrumb, loadTask, loadTree, summaryOf } from '../services/tree.ts';
 import { isDone, isWindowOpen, keepEarlier, nextCheckAt } from '../services/watch-rules.ts';
 import type { WatchAppCtx } from '../services/watch-tick.ts';
-import { watchView } from '../services/watch-view.ts';
+import { badgesFor, watchView } from '../services/watch-view.ts';
 
 /** The owner's other watches that are active now: in an active run, future startsAt, not (derived) done. */
 async function activeOthers(db: Db, owner: string, taskId: string, now: Date): Promise<number> {
@@ -68,6 +68,50 @@ function putNextCheck(
 
 export function watchRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, { now, limits }: WatchAppCtx) {
   const view = (owner: string, taskId: string) => watchView(db, owner, taskId, now(), limits);
+
+  route(app, owner, routes.listWatches, async ({ owner }) => {
+    const t = now();
+    const rows = await db
+      .select({
+        taskId: taskWatches.taskId,
+        projectId: projects.id,
+        projectName: projects.name,
+        timeZone: projects.timeZone,
+        runId: runs.id,
+        runName: runs.name,
+        finishedAt: runs.finishedAt,
+      })
+      .from(taskWatches)
+      .innerJoin(tasks, eq(tasks.id, taskWatches.taskId))
+      .innerJoin(runs, eq(runs.id, tasks.runId))
+      .innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(eq(projects.ownerId, owner));
+    const badges = await badgesFor(db, rows.map((r) => r.taskId), t, limits);
+    const items = [];
+    for (const runId of new Set(rows.map((r) => r.runId))) {
+      const mine = rows.filter((r) => r.runId === runId);
+      const tree = await loadTree(db, { projectId: mine[0]!.projectId, runId });
+      for (const r of mine) {
+        const l = tree.byId.get(r.taskId);
+        if (!l) continue;
+        const startsAt = l.row.startsAt;
+        items.push({
+          projectId: r.projectId,
+          projectName: r.projectName,
+          runId,
+          runName: r.runName,
+          timeZone: r.timeZone,
+          path: breadcrumb(l).slice(1, -1).map((c) => c.name),
+          task: summaryOf(l, badges),
+          ended: r.finishedAt !== null || !startsAt || startsAt <= t,
+          at: startsAt?.getTime() ?? 0,
+        });
+      }
+    }
+    // Upcoming soonest first, then ended latest first.
+    items.sort((a, b) => (a.ended !== b.ended ? (a.ended ? 1 : -1) : a.ended ? b.at - a.at : a.at - b.at));
+    return { items: items.map(({ at: _at, ...rest }) => rest) };
+  });
 
   route(app, owner, routes.getWatch, async ({ owner, params }) => view(owner, params.taskId));
 

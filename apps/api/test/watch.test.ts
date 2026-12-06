@@ -109,6 +109,37 @@ describe('watch routes', () => {
     expect((await watchOf(bare.body.id)).presetKeywords).toEqual([]);
   });
 
+  it('lists every watch with its project and level path', async () => {
+    expect(await call('GET', '/watches')).toEqual({ status: 200, body: { items: [] } });
+    const usj = id('usj');
+    const osaka = id('osaka');
+    await startAt(usj, new Date(NOW.getTime() + 3 * DAY));
+    await startAt(osaka, new Date(NOW.getTime() + 2 * DAY));
+    await call('PUT', `/tasks/${usj}/watch`, { lead: '1d', keywords: ['a'] });
+    await call('PUT', `/tasks/${osaka}/watch`, { lead: '1d', keywords: ['b'] });
+    // An ended watch: its start moved into the past after it was set up.
+    await startAt(usj, new Date(NOW.getTime() - DAY));
+    const { status, body } = await call('GET', '/watches');
+    expect(status).toBe(200);
+    expect(body.items.map((i: { task: { id: string } }) => i.task.id)).toEqual([osaka, usj]);
+    const crumbs = async (taskId: string) =>
+      (await call('GET', `/tasks/${taskId}/children`)).body.breadcrumb.slice(1, -1).map((c: { name: string }) => c.name);
+    expect(body.items[0]).toMatchObject({
+      projectId: project.id,
+      projectName: '日本旅行',
+      runId,
+      path: await crumbs(osaka),
+      ended: false,
+      task: { id: osaka, watch: { newCount: 0, paused: false } },
+    });
+    expect(body.items[1]).toMatchObject({ path: await crumbs(usj), ended: true });
+    // A finished run's watches are ended.
+    await call('PATCH', `/runs/${runId}`, { finished: true });
+    expect((await call('GET', '/watches')).body.items.map((i: { ended: boolean }) => i.ended)).toEqual([true, true]);
+    // Another owner sees none of them.
+    expect((await call('GET', '/watches', undefined, 'someone')).body.items).toEqual([]);
+  });
+
   it('validates PUT', async () => {
     const usj = id('usj');
     const put = (taskId: string, body: unknown) => call('PUT', `/tasks/${taskId}/watch`, body);
