@@ -12,10 +12,21 @@ private struct Offline: Error {}
 /// Counts uploads; fails while `down`.
 private actor Uploads: SegmentUploading {
     private(set) var count = 0
+    private(set) var cancelled = 0
+    private(set) var started = 0
     var down = false
+    var slow = false
     func set(down: Bool) { self.down = down }
+    func set(slow: Bool) { self.slow = slow }
     func upload(_ file: URL, to sessionURL: URL) async throws {
         if down { throw Offline() }
+        started += 1
+        if slow {
+            do { try await Task.sleep(for: .seconds(5)) } catch {
+                cancelled += 1
+                throw error
+            }
+        }
         count += 1
     }
 }
@@ -143,6 +154,100 @@ private struct World {
         #expect(try await w.b.files(w.project.id).isEmpty)
     }
 
+    /// The server made the row but its reply was lost: deleting here deletes it there too, now or later.
+    @Test func aPhotoWhoseCreateReplyWasLostStaysDeleted() async throws {
+        let w = try await World()
+        await w.b.failNextCall(with: Offline(), on: "createFile")
+        let id = try #require(await w.m.add(photo()))
+        await w.m.sync()
+        await w.uploads.set(down: true)
+        _ = try await w.b.createFile(w.project.id, id: id, width: 40, height: 30)
+        #expect(w.m.file(id)?.created == false)
+        await w.b.failNextCall(with: Offline(), on: "deleteFile")
+        await w.m.delete(id)
+        // Another launch, the server unreachable for the first try: it is not listed, and goes in the end.
+        let again = w.relaunched()
+        await again.load()
+        await again.sync()
+        #expect(again.files.isEmpty && !again.pending)
+        #expect(try await w.b.files(w.project.id).isEmpty)
+    }
+
+    private func uploading(_ w: World) async throws -> String {
+        await w.uploads.set(slow: true)
+        let id = try #require(await w.m.add(photo()))
+        for _ in 0..<200 where await w.uploads.started == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await w.uploads.started == 1)
+        return id
+    }
+
+    @Test func deletingStopsTheUploadFirst() async throws {
+        let w = try await World()
+        let id = try await uploading(w)
+        await w.m.delete(id)
+        #expect(await w.uploads.cancelled == 1)
+        #expect(await w.uploads.count == 0)
+        #expect(try await w.b.files(w.project.id).isEmpty)
+    }
+
+    @Test func deletingTheProjectStopsTheUploadOrResumesIt() async throws {
+        let w = try await World()
+        let app = AppModel(backend: w.b, files: w.hub)
+        await app.start()
+        _ = try await uploading(w)
+        await w.b.failNextCall(with: Offline(), on: "deleteProject")
+        await w.uploads.set(slow: false)
+        await app.deleteProject(w.project.id)
+        await w.m.sync()
+        #expect(await w.uploads.cancelled == 1)
+        #expect(await w.uploads.count == 1)
+        #expect(!w.m.pending && w.m.files.count == 1)
+        await app.deleteProject(w.project.id)
+        #expect(w.store.projects().isEmpty)
+    }
+
+    @Test func quickStepChangesEndWhereThePhoneDoes() async throws {
+        let w = try await World()
+        let id = try #require(await w.m.add(photo()))
+        await w.m.sync()
+        await w.m.setStep(id, run: w.run.id, to: (w.castle, "大阪城"))
+        // Both refused: back to the step the server has, not the one in between.
+        let run = w.run.id, asakusa = w.asakusa, m = w.m
+        await w.b.failNextCall(with: Offline(), on: "attachFile")
+        let a = Task { await m.setStep(id, run: run, to: (asakusa, "浅草寺")) }
+        await Task.yield()
+        let b = Task { await m.setStep(id, run: run, to: nil) }
+        #expect(await a.value == false)
+        #expect(await b.value)
+        #expect(w.m.file(id)?.steps == [])
+        #expect(try await w.b.files(w.project.id).first?.steps == [])
+    }
+
+    @Test func aStepThatGetsStepsKeepsItsPhotosOnThem() async throws {
+        let w = try await World()
+        let id = try #require(await w.m.add(photo()))
+        await w.m.setStep(id, run: w.run.id, to: (w.castle, "大阪城"))
+        let inner = await w.b.add(parent: w.castle, name: "天守阁")
+        let steps = RunModel.steps(try await w.b.runTree(w.run.id), current: nil, travel: TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil))
+        let step = try #require(steps.first { $0.id == inner })
+        #expect(w.m.files(on: step.id, within: step.within).map(\.id) == [id])
+        let other = try #require(steps.first { $0.name == "道顿堀" })
+        #expect(w.m.files(on: other.id, within: other.within).isEmpty)
+    }
+
+    @Test func aSecondFingerDoesNotMoveTheLiftedPhoto() async throws {
+        let w = try await World()
+        let first = try #require(await w.m.add(photo())), second = try #require(await w.m.add(photo()))
+        let t = StepTargets(projectId: w.project.id, backend: w.b)
+        await t.load()
+        let drag = FilesDrag(files: w.m, targets: t)
+        drag.lift(first, at: .zero)
+        drag.lift(second, at: CGPoint(x: 9, y: 9))
+        drag.move(second, to: CGPoint(x: 50, y: 50))
+        drag.end(second, released: true, home: nil)
+        #expect(drag.id == first && drag.phase == .follow && drag.point == .zero)
+    }
+
     @Test func downloadsWhatAnotherPhoneAddedAndDropsWhatItDeleted() async throws {
         let w = try await World()
         let id = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -190,7 +295,9 @@ private struct World {
         await w.b.failNextCall(with: Offline(), on: "projects")
         let app = AppModel(backend: w.b, cacheURL: url)
         await app.start()
-        #expect(app.phase == .ready && app.projects.map(\.name) == ["日本"])
+        #expect(app.phase == .ready && app.projects.map(\.name) == ["日本"] && app.stale)
+        await app.start()
+        #expect(!app.stale)
         await w.b.failNextCall(with: Offline(), on: "projects")
         let bare = AppModel(backend: w.b)
         await bare.start()

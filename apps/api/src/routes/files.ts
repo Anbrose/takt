@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { routes } from '@takt/contract';
 import type { Db } from '../db/client.ts';
-import { fileSteps, projectFiles, projects, tasks } from '../db/schema.ts';
+import { fileSteps, projectFiles, projects, runs, tasks } from '../db/schema.ts';
 import { HttpError, notFound, route, type ResolveOwner } from '../http.ts';
 import { assertRun, assertWritable, lockRun, runKey } from '../services/runs.ts';
 import { assertProject } from '../services/tree.ts';
@@ -24,13 +24,14 @@ async function filesOut(db: Db, rows: FileRow[]) {
         })
         .from(fileSteps)
         .innerJoin(tasks, eq(tasks.id, fileSteps.taskId))
+        .innerJoin(runs, eq(runs.id, fileSteps.runId))
         .where(
           inArray(
             fileSteps.fileId,
             rows.map((r) => r.id),
           ),
         )
-        .orderBy(asc(fileSteps.runId))
+        .orderBy(asc(runs.createdAt), asc(runs.id))
     : [];
   return rows.map((r) => ({
     id: r.id,

@@ -69,7 +69,7 @@ public final class StepTargets {
 
     public func select(stage id: String) { stageId = id }
 
-    /// The step to show on a photo: its one in the earliest active run (offline, the last known one).
+    /// The step to show on a photo: its one in the earliest active run (offline, its one in the newest run).
     public func label(_ file: FileItem) -> String? {
         guard loaded else { return file.steps.last?.taskName }
         return runs.lazy.compactMap { file.step(in: $0.id)?.taskName }.first

@@ -24,6 +24,8 @@ public final class RunModel {
         public var time: Date?
         /// `time` is the step's own fixed start.
         public var fixed: Bool
+        /// The stages it is in.
+        public var within: [String] = []
     }
 
     /// From the current step to the next.
@@ -200,20 +202,21 @@ public final class RunModel {
         let slots = Schedule.make(plan(root)) { travel.minutes($0, $1) }
 
         var out: [Step] = []
-        func walk(_ id: String) {
+        func walk(_ id: String, _ within: [String]) {
             for t in kids[id] ?? [] {
                 if let below = kids[t.id], !below.isEmpty {
-                    walk(t.id)
+                    walk(t.id, within + [t.id])
                     continue
                 }
                 let state: StepState =
                     t.skipped ? .skipped : t.completed ? .completed : t.id == current ? .current : .upcoming
                 out.append(Step(
                     id: t.id, name: t.name, place: t.place, state: state,
-                    time: t.skipped ? nil : t.startsAt ?? slots[t.id]?.start, fixed: !t.skipped && t.startsAt != nil))
+                    time: t.skipped ? nil : t.startsAt ?? slots[t.id]?.start, fixed: !t.skipped && t.startsAt != nil,
+                    within: within))
             }
         }
-        walk(root.id)
+        walk(root.id, [])
         return out
     }
 }

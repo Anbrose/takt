@@ -63,8 +63,9 @@ final class FilesDrag {
         }
     }
 
-    func move(to p: CGPoint) {
-        guard id != nil, phase == .follow else { return }
+    /// `file`: the tile the finger is on; a second finger on another tile changes nothing.
+    func move(_ file: String, to p: CGPoint) {
+        guard id == file, phase == .follow else { return }
         point = p
         let zone = hit(p)
         let step: String? = if case .step(let s) = zone { s } else { nil }
@@ -74,8 +75,8 @@ final class FilesDrag {
     }
 
     /// `home`: where the tile is, to fly back to.
-    func end(released: Bool, home: CGPoint?) {
-        guard let file = id, phase == .follow else { return }
+    func end(_ file: String, released: Bool, home: CGPoint?) {
+        guard id == file, phase == .follow else { return }
         resting?.cancel()
         scrolling?.cancel()
         endedAt = Date()
@@ -159,7 +160,7 @@ final class FilesDrag {
                 guard let next else { continue }
                 self.scroll = .init(step: next.0, top: up)
                 try? await Task.sleep(for: .milliseconds(60))
-                self.move(to: self.point)
+                if let id = self.id { self.move(id, to: self.point) }
             }
         }
     }

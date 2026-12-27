@@ -127,7 +127,7 @@ public struct RunScreen: View {
             ForEach(layout.ready ? layout.items : []) { item in
                 TimelineItem(
                     item: item, time: model.timeText(item.step, among: steps), leg: item.role == .next ? legText : nil,
-                    busy: model.busy, reduce: reduce, photos: files.files(on: item.id), files: files, viewing: viewing,
+                    busy: model.busy, reduce: reduce, photos: files.files(on: item.id, within: item.step.within), files: files, viewing: viewing,
                     onDone: { Task { await model.complete() } },
                     onSkip: { if let id = model.current?.id { Task { await model.skip(id) } } }
                 )
@@ -179,7 +179,7 @@ public struct RunScreen: View {
                 ForEach([TimelineLayout.Role.current, .next], id: \.self) { role in
                     TimelineItem(
                         item: .init(step: s, role: role, y: 0, scale: 1, opacity: 1), time: model.timeText(s, among: steps),
-                        leg: nil, busy: false, reduce: true, photos: files.files(on: s.id), files: files, viewing: viewing,
+                        leg: nil, busy: false, reduce: true, photos: files.files(on: s.id, within: s.within), files: files, viewing: viewing,
                         probe: true, onDone: {}, onSkip: {})
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in

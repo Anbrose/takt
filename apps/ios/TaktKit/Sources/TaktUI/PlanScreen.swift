@@ -106,6 +106,7 @@ public struct PlanScreen: View {
                           onStart: startRun)
         }
         .overlay(alignment: .top) { NoticeToast(model: level) }
+        .overlay(alignment: .top) { if let files { TextToast(text: Bindable(files).notice) } }
         .overlay(alignment: .top) { if let runs = plan.runs { TextToast(text: Bindable(runs).notice) } }
         .task(id: level.taskId) { if level.level == nil, level.status != .loading { await level.load() } }
         .task { await plan.schedule.load() }

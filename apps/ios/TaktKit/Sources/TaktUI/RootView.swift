@@ -93,6 +93,8 @@ public struct RootView: View {
         .background(Palette.bg.ignoresSafeArea())
         .preferredColorScheme(theme.wrappedValue.colorScheme)
         .task { await app.start(animation: Motion.fade) }
+        // Started without a network: the real list as soon as there is one.
+        .task { for await online in AppRoot.network() where online && app.stale { await app.start(animation: Motion.fade) } }
         .task { if notesOn { await notes?.load() } }
     }
 

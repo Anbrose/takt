@@ -165,6 +165,8 @@ public final class AppModel {
     public let files: FilesHub
     /// The last list, so a cold start without a network still opens (its files are on the phone). nil = not kept.
     private let cacheURL: URL?
+    /// The list shown is the kept one: the server hasn't answered yet.
+    private(set) var stale = false
 
     public init(backend: any TaktBackend, travel: TravelTimes? = nil, files: FilesHub? = nil, cacheURL: URL? = nil) {
         self.backend = backend
@@ -181,6 +183,7 @@ public final class AppModel {
             withAnimation(animation) {
                 projects = list
                 phase = .ready
+                stale = false
             }
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
@@ -189,6 +192,7 @@ public final class AppModel {
                 if let kept {
                     projects = kept
                     phase = .ready
+                    stale = true
                 } else {
                     phase = .failed("连不上服务器")
                 }
@@ -283,10 +287,12 @@ public final class AppModel {
         let removed = projects[i]
         withAnimation(animation) { _ = projects.remove(at: i) }
         do {
+            await files.projectDeleting(id)
             try await backend.deleteProject(id)
             files.projectDeleted(id)
         } catch {
             log.error("delete project failed: \(String(describing: error), privacy: .public)")
+            files.projectKept(id)
             withAnimation(animation) {
                 projects.insert(removed, at: min(i, projects.count))
                 notice = "删除失败"

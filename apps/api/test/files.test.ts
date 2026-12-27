@@ -173,6 +173,17 @@ describe('files on steps', () => {
     expect(await list()).toEqual([off.body]);
   });
 
+  it('lists steps by the age of their run', async () => {
+    await create(F1);
+    const made: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { run, runIds } = await startTestRun(app, handle.db, project, '2026-12-20T00:00:00Z');
+      made.push(run.id);
+      await call('PUT', `/files/${F1}/steps/${run.id}`, { taskId: runIds.get(t.castle) });
+    }
+    expect((await list())[0].steps.map((s: { runId: string }) => s.runId)).toEqual(made);
+  });
+
   it('refuses steps of another tree, the root, stages and unknown runs', async () => {
     await create(F1);
     const a = await startTestRun(app, handle.db, project, '2026-12-20T00:00:00Z');

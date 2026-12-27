@@ -256,8 +256,8 @@ private extension View {
             gesture(LiftPress(
                 space: .global, hold: 0.32,
                 onLift: { drag.lift(id, at: $0) },
-                onMove: { drag.move(to: $0) },
-                onEnd: { drag.end(released: $0, home: home()) }))
+                onMove: { drag.move(id, to: $0) },
+                onEnd: { drag.end(id, released: $0, home: home()) }))
         } else {
             self
         }

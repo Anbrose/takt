@@ -127,7 +127,7 @@ public struct AppRoot: View {
     }
 
     /// Whether the device is online, on every change.
-    private static func network() -> AsyncStream<Bool> {
+    static func network() -> AsyncStream<Bool> {
         AsyncStream { continuation in
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { continuation.yield($0.status == .satisfied) }

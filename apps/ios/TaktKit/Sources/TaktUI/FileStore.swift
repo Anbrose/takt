@@ -61,6 +61,17 @@ public struct FileStore: Sendable {
         try JSONEncoder().encode(items).write(to: index(project), options: .atomic)
     }
 
+    /// Photos deleted here that the server may still list.
+    func dropped(_ project: String) -> Set<String> {
+        guard let data = try? Data(contentsOf: droppedIndex(project)) else { return [] }
+        return (try? JSONDecoder().decode(Set<String>.self, from: data)) ?? []
+    }
+
+    func saveDropped(_ ids: Set<String>, in project: String) throws {
+        try makeFolder(project)
+        try JSONEncoder().encode(ids).write(to: droppedIndex(project), options: .atomic)
+    }
+
     func savePhoto(_ data: Data, _ id: String, in project: String) throws {
         try makeFolder(project)
         try data.write(to: photo(id, in: project), options: .atomic)
@@ -81,6 +92,7 @@ public struct FileStore: Sendable {
 
     private func folder(_ project: String) -> URL { root.appending(path: project) }
     private func index(_ project: String) -> URL { folder(project).appending(path: "index.json") }
+    private func droppedIndex(_ project: String) -> URL { folder(project).appending(path: "deleted.json") }
     private func makeFolder(_ project: String) throws {
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
     }
