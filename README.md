@@ -59,5 +59,8 @@ pnpm openapi     # 改了 contract 之后重新生成 packages/contract/openapi.
 | `GET /projects/{id}/run`, `POST/DELETE /tasks/{id}/complete`, `POST /projects/{id}/run/reset` | 进行中：读取当前状态、完成、上一项、重新开始        |
 | `GET/PUT/DELETE /tasks/{id}/watch`                                                            | 任务监测：读取（关键词、天气、新闻）、开始或修改、停止 |
 | `POST /tasks/{id}/watch/seen`                                                                 | 把已收集的新闻标为已读                              |
+| `GET/POST /projects/{id}/files`, `DELETE /files/{id}`                                         | 文件区：照片列表、登记一张、删除                    |
+| `POST /files/{id}/upload`, `POST /files/{id}/complete`, `GET /files/{id}/url`                 | 照片直传地址、确认已传完、限时读取地址              |
+| `PUT/DELETE /files/{id}/steps/{runId}`                                                        | 把照片挂到某次执行的一步 / 取消                     |
 
 完整定义见 `packages/contract/openapi.json`。
