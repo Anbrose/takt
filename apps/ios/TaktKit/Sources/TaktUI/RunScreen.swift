@@ -8,7 +8,11 @@ import TaktCore
 public struct RunScreen: View {
     @Bindable var model: RunModel
     let projectName: String
+    /// The project's photos: the current step shows its own.
+    let files: FilesModel
+    @State private var targets: StepTargets
     let onBack: () -> Void
+    let onFiles: () -> Void
     /// 编辑: the run's own task list.
     let onEdit: (Run) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -18,10 +22,17 @@ public struct RunScreen: View {
     /// The last layout whose heights were all known, held while a step that just became current or next is still
     /// being measured (e.g. one added in 编辑), so the timeline never empties and refills within a frame.
     @State private var lastReady: TimelineLayout?
+    @State private var viewing = FileViewing()
 
-    public init(model: RunModel, projectName: String, onBack: @escaping () -> Void, onEdit: @escaping (Run) -> Void) {
+    public init(
+        model: RunModel, projectName: String, files: FilesModel, targets: StepTargets, onBack: @escaping () -> Void,
+        onFiles: @escaping () -> Void, onEdit: @escaping (Run) -> Void
+    ) {
         self.model = model
         self.projectName = projectName
+        self.files = files
+        _targets = State(initialValue: targets)
+        self.onFiles = onFiles
         self.onBack = onBack
         self.onEdit = onEdit
     }
@@ -33,7 +44,12 @@ public struct RunScreen: View {
         }
         .background(Palette.bg.ignoresSafeArea())
         .overlay(alignment: .bottomLeading) { previousButton }
+        .accessibilityHidden(viewing.id != nil)
+        .overlay { FileViewer(files: files, viewing: viewing, targets: targets) }
         .overlay(alignment: .top) { TextToast(text: $model.notice) }
+        .overlay(alignment: .top) { TextToast(text: Bindable(files).notice) }
+        .task { await files.load() }
+        .task { await targets.load(preferred: model.runId) }
         .task { if model.detail == nil { await model.load() } }
         .sensoryFeedback(.impact(weight: .light), trigger: model.progress.done)
     }
@@ -71,6 +87,7 @@ public struct RunScreen: View {
                 .foregroundStyle(Palette.muted)
                 .contentTransition(.numericText())
                 .accessibilityIdentifier("run.progress")
+            FilesButton(action: onFiles).padding(.trailing, canEdit ? 0 : -6)
             // A finished run is read-only: 编辑 goes (and comes back when 上一项 reopens it).
             if canEdit {
                 Button {
@@ -110,7 +127,7 @@ public struct RunScreen: View {
             ForEach(layout.ready ? layout.items : []) { item in
                 TimelineItem(
                     item: item, time: model.timeText(item.step, among: steps), leg: item.role == .next ? legText : nil,
-                    busy: model.busy, reduce: reduce,
+                    busy: model.busy, reduce: reduce, photos: files.files(on: item.id), files: files, viewing: viewing,
                     onDone: { Task { await model.complete() } },
                     onSkip: { if let id = model.current?.id { Task { await model.skip(id) } } }
                 )
@@ -162,7 +179,8 @@ public struct RunScreen: View {
                 ForEach([TimelineLayout.Role.current, .next], id: \.self) { role in
                     TimelineItem(
                         item: .init(step: s, role: role, y: 0, scale: 1, opacity: 1), time: model.timeText(s, among: steps),
-                        leg: nil, busy: false, reduce: true, probe: true, onDone: {}, onSkip: {})
+                        leg: nil, busy: false, reduce: true, photos: files.files(on: s.id), files: files, viewing: viewing,
+                        probe: true, onDone: {}, onSkip: {})
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                             heights[.init(id: s.id, role: role)] = h
@@ -379,6 +397,10 @@ private struct TimelineItem: View {
     let leg: String?
     let busy: Bool
     let reduce: Bool
+    /// The step's photos, on the current card.
+    let photos: [FileItem]
+    let files: FilesModel
+    let viewing: FileViewing
     /// A hidden copy measured for its resting height: no buttons, no identifiers.
     var probe = false
     let onDone: () -> Void
@@ -453,6 +475,17 @@ private struct TimelineItem: View {
                 .padding(.top, 6)
                 .folded(!(cur || nxt))
             }
+            if !photos.isEmpty {
+                ZStack {
+                    Color.clear.frame(height: FileStrip<EmptyView>.height)
+                    if cur && !probe {
+                        FileStrip(items: photos, files: files, viewing: viewing) {}.transition(.opacity)
+                    }
+                }
+                .padding(.top, 12)
+                .folded(!cur, delay: 0.12)
+                .transition(.opacity)
+            }
             actions
                 .padding(.top, 16)
                 .folded(!cur, delay: 0.12)
@@ -466,6 +499,8 @@ private struct TimelineItem: View {
                 .strokeBorder(cur ? Palette.accent : nxt ? Palette.line : Palette.line.opacity(0), lineWidth: 1.5)
         )
         .shadow(color: Color(red: 194 / 255, green: 24 / 255, blue: 91 / 255).opacity(cur ? 0.16 : 0), radius: 16, y: 12)
+        // A photo put on or taken off this step: the card opens or folds along with the timeline.
+        .animation(probe ? nil : reduce ? Motion.fade : RunScreen.timelineCurve, value: photos.map(\.id))
     }
 
     /// Only the current card has them in the hierarchy; the others keep an empty row of the same height to fold.

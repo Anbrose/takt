@@ -269,6 +269,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = TAKT;
+				INFOPLIST_KEY_NSCameraUsageDescription = "拍下机票、门票和预订单";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你电脑上的 TAKT 开发服务器";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录制笔记";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "把录音转成文字";
@@ -300,6 +301,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = TAKT;
+				INFOPLIST_KEY_NSCameraUsageDescription = "拍下机票、门票和预订单";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你电脑上的 TAKT 开发服务器";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录制笔记";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "把录音转成文字";

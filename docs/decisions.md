@@ -166,6 +166,25 @@
 - **并发**：改执行进度或步骤的事务（完成、跳过及其撤销、新加/删除步骤、改执行开始时间）一开始先 `select … from runs where id = $1 for update` 锁住这次执行，再做 `run_finished` 等检查，这样同一手机上连点最后两步不会都漏掉“全部完成”。
 - **暂缓（只有接口，没有界面）**：手动结束、改开始时间、给执行改名——接口和 `RunModel` 都支持，但确认过的画布没有画，所以 iOS 不露出入口。改执行开始时间时，若执行（按这次请求的结束/重开之后）是已结束状态，返回 409 `run_finished`。已有任务的「出发前要办」（前置条件）不能增、删、改：没有接口，只能改 `done`。
 
+## 文件区（2026-12-27）
+
+设计见 `docs/superpowers/specs/2026-12-27-project-files-design.md`，画布是「文件」画板（副本 `design/takt-handoff/prototype/Files.dc.html`）。
+
+- **归属**：照片归项目（`project_files`），可以挂到某次执行的一步（`file_steps`，主键 `(file_id, run_id)`，所以每次执行最多一步）。只能挂在进行中执行的叶子步骤上，模板不能挂。删步骤或删执行时只去掉挂载，照片留下。
+- **存储**：和录音同一个 bucket（`NOTES_BUCKET`），路径 `files/{owner}/{project}/{file}.jpg`，手机直传、限时 URL 读取。删项目时先删照片对象再删行。
+- **端上**：照片转成最长边 2560 的 JPEG，去掉 EXIF（含拍摄地点）；存在 `Application Support/files/`，先显示后上传，失败的在启动、联网、打开文件区时重试。Project 列表也缓存，冷启动没网时能进文件区。
+- **界面**：长按拖动用 `UIGestureRecognizerRepresentable`，要 iOS 18；iOS 17 用大图里的步骤按钮。只有一次执行或一个阶段时，不显示那一排。直接挂在项目下的步骤归到「其他」。在「编辑任务」里加的照片立刻挂上，不等「保存」。
+- **标签**：显示最早一次进行中执行里的步骤；只挂在已结束执行上的照片不显示标签。
+- **演示数据**：`-demo -demoFiles` 建一次 12/20 的执行和四张画出来的票，UI 测试用。
+
+### 未验证
+
+- [ ] 线上没有设 `NOTES_BUCKET`（见「部署」的环境变量）：要先运行 `scripts/notes-bucket.sh` 并设好它，照片才会存到云端。在那之前照片只在手机上，卸载 App 就没了。
+- [ ] 真实 GCS 的上传、下载、删除没有跑过。
+- [ ] 「减少动态效果」下的淡入淡出只在代码里处理，没有实际看过。
+- [ ] `WatchUITests` 的 `testNewsBadgeOpensMessagesAndClears` 和 `testSubscriptionsListsOpensAndStops` 从 2026-12-20 起失败：`seedDemoWatch()` 把日期写死在 12/20，过期后不能开监测（main 上同样失败，和文件区无关）。
+- [ ] 拍照、相册选取和双指放大没有在真机上试过。
+
 ## 部署（2026-12-03 合入 main）
 
 - **来源**：线上 `takt-api` 之前是从另一个工作区（`Backendhost-2`，未提交）部署的。这次把其中和部署有关的部分搬进 main：`Dockerfile`、`.dockerignore`、`scripts/deploy-api.sh`、API 口令、iOS 发送口令。那个工作区本身没动。

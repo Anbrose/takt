@@ -27,19 +27,19 @@
 
 ### Task 1: 后端
 **Files:** `packages/contract/src/{schemas,routes}.ts`、`apps/api/src/db/schema.ts` + 迁移 `0006`、`apps/api/src/storage/*`、`apps/api/src/routes/{files,projects}.ts`、`apps/api/src/app.ts`；Test: `apps/api/test/files.test.ts`
-- [ ] 先写 `files.test.ts`：规格「接口」表里的每个返回和错误码、级联、归属隔离、重复请求
-- [ ] 实现；`pnpm --filter @takt/api db:generate`；`pnpm openapi`
-- [ ] `pnpm test`、`pnpm typecheck`、`pnpm lint` 通过后提交
+- [x] 先写 `files.test.ts`：规格「接口」表里的每个返回和错误码、级联、归属隔离、重复请求
+- [x] 实现；`pnpm --filter @takt/api db:generate`；`pnpm openapi`
+- [x] `pnpm test`、`pnpm typecheck`、`pnpm lint` 通过后提交
 
 ### Task 2: iOS 数据层
 **Files:** `TaktAPI/Backend.swift`、`TaktUI/InMemoryBackend.swift`、`TaktUI/{FileImage,FileStore,FilesModel}.swift`、`PlanModel.swift`（`AppModel.files(for:)`、列表缓存）；Test: `TaktUITests/FilesModelTests.swift`
-- [ ] 测试：离线添加后重试只上传一次、挂载前先建行、失败回滚、删除、离线读缓存、步骤分组、列表缓存
-- [ ] 实现，`swift test` 通过后提交
+- [x] 测试：离线添加后重试只上传一次、挂载前先建行、失败回滚、删除、离线读缓存、步骤分组、列表缓存
+- [x] 实现，`swift test` 通过后提交
 
 ### Task 3: iOS 界面
 **Files:** `TaktUI/{FilesScreen,FileViewer,StepDock,PhotoSources}.swift`，改 `RootView`、`PlanScreen`、`RunScreen`、`TaskEditSheet`、`AppRoot`；工程加 `NSCameraUsageDescription`；Test: `TaktAppUITests/FilesUITests.swift`
-- [ ] UI 测试：进入、放大、拖到步骤、执行卡片显示、删除
-- [ ] 实现，逐屏和画布对照（浅色、深色）后提交
+- [x] UI 测试：进入、放大、拖到步骤、执行卡片显示、删除
+- [x] 实现，逐屏和画布对照（浅色、深色）后提交
 
 ### Task 4: 文档
-- [ ] `docs/decisions.md`、`design/guidelines.md` 无新规则则不改、画布副本 `design/takt-handoff/prototype/Files.dc.html`、README 接口表
+- [x] `docs/decisions.md`、`design/guidelines.md` 无新规则则不改、画布副本 `design/takt-handoff/prototype/Files.dc.html`、README 接口表

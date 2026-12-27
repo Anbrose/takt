@@ -108,6 +108,9 @@ public final class PlanModel {
         }
     }
 
+    /// Where this project's photos can go.
+    func stepTargets() -> StepTargets { StepTargets(projectId: project.id, backend: backend) }
+
     /// 监测 for a task on the current level (编辑任务, 消息).
     public func watchModel(for task: TaskSummary) -> WatchModel {
         WatchModel(backend: backend, taskId: task.id, startsAt: task.startsAt)

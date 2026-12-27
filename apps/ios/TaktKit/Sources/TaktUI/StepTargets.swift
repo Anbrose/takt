@@ -31,6 +31,7 @@ public final class StepTargets {
     public let projectId: String
     private let backend: any TaktBackend
     public private(set) var runs: [Target] = []
+    private var loaded = false
     public private(set) var runId: String?
     public private(set) var stageId: String?
 
@@ -47,13 +48,15 @@ public final class StepTargets {
         guard let active = try? await backend.runs(projectId).active else { return }
         var out: [Target] = []
         for r in active {
-            guard let tree = try? await backend.runTree(r.id) else { continue }
+            // Lost the network half-way: what is shown stays.
+            guard let tree = try? await backend.runTree(r.id) else { return }
             let stages = Self.stages(tree)
             if !stages.isEmpty {
                 out.append(Target(id: r.id, name: InMemoryBackend.monthDay(r.startsAt, tree.project.timeZone), stages: stages))
             }
         }
         runs = out
+        loaded = true
         if run == nil { select(run: runs.first { $0.id == preferred }?.id ?? runs.first?.id) }
         if stage == nil { select(run: runId) }
     }
@@ -65,6 +68,12 @@ public final class StepTargets {
     }
 
     public func select(stage id: String) { stageId = id }
+
+    /// The step to show on a photo: its one in the earliest active run (offline, the last known one).
+    public func label(_ file: FileItem) -> String? {
+        guard loaded else { return file.steps.last?.taskName }
+        return runs.lazy.compactMap { file.step(in: $0.id)?.taskName }.first
+    }
 
     /// Shows where the photo is now (in the run shown, else in any other).
     public func reveal(_ file: FileItem?) {

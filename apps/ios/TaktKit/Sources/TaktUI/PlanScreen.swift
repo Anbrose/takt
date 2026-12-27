@@ -10,6 +10,9 @@ public struct PlanScreen: View {
     var onExit: (() -> Void)?
     /// 进行中 › a run (or one just started): its 执行 screen.
     var onOpenRun: ((Run) -> Void)?
+    /// The project's photos, and the way to their screen.
+    var files: FilesModel?
+    var onFiles: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var adding = false
     /// Bottom edge (global) of the 「移到「父任务」」 zone while it shows.
@@ -31,12 +34,15 @@ public struct PlanScreen: View {
     }
 
     public init(
-        plan: PlanModel, theme: Binding<ThemeChoice>, onExit: (() -> Void)? = nil, onOpenRun: ((Run) -> Void)? = nil
+        plan: PlanModel, theme: Binding<ThemeChoice>, onExit: (() -> Void)? = nil, onOpenRun: ((Run) -> Void)? = nil,
+        files: FilesModel? = nil, onFiles: (() -> Void)? = nil
     ) {
         self.plan = plan
         self._theme = theme
         self.onExit = onExit
         self.onOpenRun = onOpenRun
+        self.files = files
+        self.onFiles = onFiles
     }
 
     /// The template's first level carries 开始 and the 规划 | 进行中 segment.
@@ -93,7 +99,7 @@ public struct PlanScreen: View {
         .overlay(alignment: .bottomTrailing) { AddButton(hidden: level.isEditing || adding || onRuns) { add() } }
         .overlay(alignment: .bottom) { SaveBar(model: level) }
         .overlay { NewTaskSheet(model: level, isPresented: $adding) }
-        .overlay { TaskEditSheet(plan: plan, level: level, task: $editing, onMessages: showMessages) }
+        .overlay { TaskEditSheet(plan: plan, level: level, files: files, task: $editing, onMessages: showMessages) }
         .overlay { nestConfirm }
         .overlay {
             StartRunSheet(isPresented: $starting, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
@@ -239,7 +245,11 @@ public struct PlanScreen: View {
 
             ZStack {
                 if showsRuns {
-                    StartButton(action: start).transition(.opacity)
+                    HStack(spacing: 4) {
+                        if let onFiles { FilesButton(action: onFiles) }
+                        StartButton(action: start)
+                    }
+                    .transition(.opacity)
                 } else {
                     ThemeToggle(theme: $theme).transition(.opacity)
                 }
