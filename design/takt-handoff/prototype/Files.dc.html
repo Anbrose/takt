@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>文件</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit}
+a{color:#C2185B}a:hover{color:#E6397C}
+.t-light{--bg:#FAF7F8;--surface:#FFFFFF;--text:#1A1A1D;--muted:#5F5660;--line:#EAD8E0;--accent:#E6397C;--accent-text:#C2185B;--fill:#C2185B;--onfill:#FFFFFF;--soft:#FCE6EF;--danger:#C62828}
+.t-dark{--bg:#1A1A1D;--surface:#25252A;--text:#F4F1F3;--muted:#B4ADB3;--line:#3A3A41;--accent:#E6397C;--accent-text:#FF8AB5;--fill:#F272A3;--onfill:#1A1A1D;--soft:#3A2230;--danger:#FF6B6B}
+.app, .app *{transition:background-color .28s ease,border-color .28s ease,color .28s ease,opacity .28s ease,transform .32s cubic-bezier(0.32,0.72,0,1)}
+@media (prefers-reduced-motion: reduce){.app, .app *{transition:opacity .2s ease !important}}
+</style>
+</helmet>
+<div class="app {{themeCls}}" style="width: 2110px; height: 844px; box-sizing: border-box; display: flex; gap: 40px; color: var(--text); font-family: Inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif">
+
+<!-- 1 · 可操作：Project 右上角的文件夹 → 文件区。点开看大图，长按拖到某一步，＋ 添加 -->
+<section aria-label="文件区" onPointerMove="{{move}}" onPointerUp="{{up}}" onPointerCancel="{{cancel}}" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)">
+  <div style="position: absolute; inset: 0; display: flex; flex-direction: column; transform: translateX({{planX}}); visibility: {{planVis}}; transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1), visibility 420ms">
+    <header style="box-sizing: border-box; height: 84px; display: flex; align-items: center; padding: 20px 16px 8px"><button type="button" aria-label="返回"  style="width: 28px; height: 44px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 8px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">Project</span><h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25">日本旅行</h1></div><button type="button" aria-label="文件" onClick="{{openFiles}}" style="width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.9 2.2H16a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"></path></svg></button><button type="button" aria-label="开始" style="margin-left: 4px; width: 44px; height: 44px; padding: 0; border-radius: 22px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M6 4.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L6.9 3.7a.6.6 0 0 0-.9.5z"></path></svg></button></header>
+    <div style="position: relative; display: flex; margin: 4px 16px 10px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; font-weight: 700"><span style="flex: 1; height: 40px; border-radius: 9px; background: var(--fill); color: var(--onfill); display: flex; align-items: center; justify-content: center">规划</span><span style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px">进行中<span style="min-width: 20px; height: 20px; border-radius: 10px; background: var(--fill); color: var(--onfill); font-size: 12px; display: flex; align-items: center; justify-content: center">2</span></span></div>
+    <div style="flex: 1; padding: 0 16px; display: flex; flex-direction: column; gap: 8px"><sc-for list="{{tplRows}}" as="r" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 4px 4px 4px 16px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1.5px solid var(--line)"><span style="flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px 0"><span style="display: flex; gap: 6px; font-size: 16px; font-weight: 600"><span style="color: var(--muted); font-weight: 500">{{r.num}}</span><span>{{r.name}}</span></span><span style="font-size: 13px; color: var(--muted)">{{r.meta}}</span></span><span style="flex: 0 0 44px; color: var(--muted); display: flex; justify-content: center"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h12"></path></svg></span></div></sc-for></div>
+    <div style="padding: 12px 16px 28px; display: flex; justify-content: space-between; font-size: 15px; font-weight: 700"><span>9 小时 40 分</span><span>¥18,400</span></div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: #000000; opacity: {{planDim}}; pointer-events: none; transition: opacity 420ms ease"></div>
+  <div style="position: absolute; inset: 0; background: var(--bg); transform: translateX({{filesX}}); visibility: {{filesVis}}; transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1), visibility 420ms, background-color 280ms ease">
+    <header style="box-sizing: border-box; height: 84px; display: flex; align-items: center; padding: 20px 16px 8px"><button type="button" aria-label="返回" onClick="{{closeFiles}}" style="width: 28px; height: 44px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 8px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span><h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25">文件</h1></div></header>
+    <sc-for list="{{files}}" as="f" hint-placeholder-count="4">
+      <button type="button" aria-label="{{f.aria}}" onPointerDown="{{f.down}}" onClick="{{f.tap}}" style="position: absolute; left: 0; top: 0; width: 174px; height: 200px; padding: 0; border: none; border-radius: 14px; overflow: hidden; background: var(--surface); cursor: pointer; touch-action: none; user-select: none; transform: translate({{f.x}}, {{f.y}}) scale({{f.s}}); opacity: {{f.o}}; pointer-events: {{f.pe}}">
+        <span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{f.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{f.band}}"></path><path d="{{f.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{f.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{f.sub}}</span></span>
+        <span style="position: absolute; left: 8px; bottom: 8px; max-width: 158px; box-sizing: border-box; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); color: var(--onfill); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; opacity: {{f.chipO}}"><svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.step}}</span></span>
+      </button></sc-for>
+    <div aria-hidden="true" onClick="{{toggleMenu}}" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.32); opacity: {{menuO}}; pointer-events: {{menuPE}}"></div><button type="button" onClick="{{add}}" tabindex="{{menuTab}}" style="position: absolute; right: 20px; bottom: 164px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: {{menuO}}; transform: translateY({{menuY}}) scale({{menuS}}); transform-origin: 100% 100%; pointer-events: {{menuPE}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h2.8L7.6 4.5h4.8l1.3 2h2.8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"></path><circle cx="10" cy="10.8" r="2.8"></circle></svg><span>拍照</span></button><button type="button" onClick="{{add}}" tabindex="{{menuTab}}" style="position: absolute; right: 20px; bottom: 104px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: {{menuO}}; transform: translateY({{menuY}}) scale({{menuS}}); transform-origin: 100% 100%; pointer-events: {{menuPE}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"></rect><circle cx="7" cy="8" r="1.4"></circle><path d="M3 14.5l4.2-3.8 3 2.6 2.8-2.8 4 3.8"></path></svg><span>相册</span></button>
+    <button type="button" aria-label="添加" onClick="{{toggleMenu}}" style="position: absolute; right: 20px; bottom: 32px; width: 56px; height: 56px; padding: 0; border-radius: 28px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); opacity: {{fabO}}; pointer-events: {{fabPE}}"><span style="display: flex; transform: rotate({{fabRot}})"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"></path></svg></span></button>
+    <div style="position: absolute; inset: 0; background: #0E0E10; opacity: {{v.bgO}}; pointer-events: {{v.pe}}; transition: opacity 320ms ease"></div>
+    <div role="img" aria-label="{{v.aria}}" style="position: absolute; left: {{v.l}}; top: {{v.tp}}; width: {{v.w}}; height: {{v.h}}; border-radius: 14px; overflow: hidden; pointer-events: none; visibility: {{v.vis}}; transition: left 380ms cubic-bezier(0.32, 0.72, 0, 1), top 380ms cubic-bezier(0.32, 0.72, 0, 1), width 380ms cubic-bezier(0.32, 0.72, 0, 1), height 380ms cubic-bezier(0.32, 0.72, 0, 1)"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{v.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{v.band}}"></path><path d="{{v.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{v.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{v.sub}}</span></span></div>
+    <div style="position: absolute; inset: 0; pointer-events: none; visibility: {{v.vis}}; opacity: {{v.bgO}}">
+      <button type="button" aria-label="关闭" onClick="{{closeView}}" style="position: absolute; left: 12px; top: 24px; width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: #FFFFFF; cursor: pointer; pointer-events: {{v.pe}}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"></path></svg></button><div style="position: absolute; left: 16px; right: 16px; bottom: 36px; display: flex; gap: 8px"><button type="button" onClick="{{openDock}}" style="flex: 1; min-width: 0; height: 52px; padding: 0 14px; border-radius: 14px; border: none; background: #2B2B31; color: #FFFFFF; font-size: 16px; font-weight: 700; cursor: pointer; pointer-events: {{v.pe}}; display: flex; align-items: center; justify-content: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg><span>{{v.step}}</span></button>
+      <button type="button" aria-label="{{delAria}}" onClick="{{del}}" style="width: {{delW}}; height: 52px; padding: 0; overflow: hidden; white-space: nowrap; border-radius: 14px; border: none; background: {{delBg}}; color: #FFFFFF; font-size: 15px; font-weight: 700; cursor: pointer; pointer-events: {{v.pe}}; display: flex; align-items: center; justify-content: center; gap: 6px; transition: width 320ms cubic-bezier(0.32, 0.72, 0, 1), background-color 280ms ease"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5 5.5l.8 11h8.4l.8-11M8.4 8.8v4.6M11.6 8.8v4.6"></path></svg><span style="display: inline-block; overflow: hidden; width: {{delTW}}; transition: width 320ms cubic-bezier(0.32, 0.72, 0, 1)">确认</span></button></div></div>
+    <div aria-hidden="true" onClick="{{closeDock}}" style="position: absolute; inset: 0; pointer-events: {{dockTapPE}}"></div>
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 364px; box-sizing: border-box; padding: 16px 16px 24px; border-radius: 20px 20px 0 0; background: var(--surface); box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18); transform: translateY({{dk.y}}); visibility: {{dk.vis}}; transition: transform 360ms cubic-bezier(0.32, 0.72, 0, 1), visibility 360ms, background-color 280ms ease">
+      <div style="display: flex; gap: 8px; margin-bottom: 8px"><sc-for list="{{dk.runs}}" as="d" hint-placeholder-count="2"><button type="button" onClick="{{d.pick}}" style="flex: 1; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid {{d.bd}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: 700; cursor: pointer">{{d.name}}</button></sc-for></div>
+      <div style="display: flex; gap: 8px; margin-bottom: 8px"><sc-for list="{{dk.days}}" as="d" hint-placeholder-count="3"><button type="button" onClick="{{d.pick}}" style="flex: 1; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid {{d.bd}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: 700; cursor: pointer">{{d.name}}</button></sc-for></div>
+      <sc-for list="{{dk.steps}}" as="d" hint-placeholder-count="5"><button type="button" onClick="{{d.pick}}" style="width: 100%; height: 44px; padding: 0 14px; border: none; border-radius: 12px; background: {{d.bg}}; color: {{d.fg}}; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; transform: scale({{d.s}})"><span style="flex: 1">{{d.name}}</span><span style="display: flex; opacity: {{d.on}}"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg></span></button></sc-for>
+    </div>
+    <div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 96px; height: 112px; border-radius: 14px; overflow: hidden; border: 2px solid var(--accent); box-sizing: border-box; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); pointer-events: none; opacity: {{g.o}}; transform: translate({{g.x}}, {{g.y}}) scale({{g.s}}); transition: {{g.t}}"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{g.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{g.band}}"></path><path d="{{g.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{g.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{g.sub}}</span></span></div>
+  </div>
+</section>
+
+<!-- 2 · 添加：＋ 展开成 拍照 / 相册（相册可多选） -->
+<section aria-label="添加" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)"><header style="box-sizing: border-box; height: 84px; display: flex; align-items: center; padding: 20px 16px 8px"><button type="button" aria-label="返回"  style="width: 28px; height: 44px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 8px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span><h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25">文件</h1></div></header><sc-for list="{{files2}}" as="f" hint-placeholder-count="4">
+      <button type="button" aria-label="{{f.aria}}" tabindex="-1" style="position: absolute; left: 0; top: 0; width: 174px; height: 200px; padding: 0; border: none; border-radius: 14px; overflow: hidden; background: var(--surface); cursor: pointer; touch-action: none; user-select: none; transform: translate({{f.x}}, {{f.y}}) scale({{f.s}}); opacity: {{f.o}}; pointer-events: {{f.pe}}">
+        <span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{f.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{f.band}}"></path><path d="{{f.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{f.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{f.sub}}</span></span>
+        <span style="position: absolute; left: 8px; bottom: 8px; max-width: 158px; box-sizing: border-box; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); color: var(--onfill); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; opacity: {{f.chipO}}"><svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.step}}</span></span>
+      </button></sc-for><div aria-hidden="true"  style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.32); opacity: 1; pointer-events: auto"></div><button type="button"  tabindex="-1" style="position: absolute; right: 20px; bottom: 164px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: 1; transform: translateY(0px) scale(1); transform-origin: 100% 100%; pointer-events: auto"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h2.8L7.6 4.5h4.8l1.3 2h2.8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"></path><circle cx="10" cy="10.8" r="2.8"></circle></svg><span>拍照</span></button><button type="button"  tabindex="-1" style="position: absolute; right: 20px; bottom: 104px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: 1; transform: translateY(0px) scale(1); transform-origin: 100% 100%; pointer-events: auto"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"></rect><circle cx="7" cy="8" r="1.4"></circle><path d="M3 14.5l4.2-3.8 3 2.6 2.8-2.8 4 3.8"></path></svg><span>相册</span></button>
+    <button type="button" aria-label="添加" tabindex="-1" style="position: absolute; right: 20px; bottom: 32px; width: 56px; height: 56px; padding: 0; border-radius: 28px; border: none; background: var(--fill); color: var(--onfill); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); opacity: 1; pointer-events: auto"><span style="display: flex; transform: rotate(45deg)"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"></path></svg></span></button></section>
+
+<!-- 3 · 长按拖动：底部升起步骤。上排选哪一次出行，中排选哪一天，下面放到某一步 -->
+<section aria-label="拖到步骤" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)"><header style="box-sizing: border-box; height: 84px; display: flex; align-items: center; padding: 20px 16px 8px"><button type="button" aria-label="返回"  style="width: 28px; height: 44px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 8px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span><h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25">文件</h1></div></header><sc-for list="{{files3}}" as="f" hint-placeholder-count="4">
+      <button type="button" aria-label="{{f.aria}}" tabindex="-1" style="position: absolute; left: 0; top: 0; width: 174px; height: 200px; padding: 0; border: none; border-radius: 14px; overflow: hidden; background: var(--surface); cursor: pointer; touch-action: none; user-select: none; transform: translate({{f.x}}, {{f.y}}) scale({{f.s}}); opacity: {{f.o}}; pointer-events: {{f.pe}}">
+        <span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{f.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{f.band}}"></path><path d="{{f.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{f.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{f.sub}}</span></span>
+        <span style="position: absolute; left: 8px; bottom: 8px; max-width: 158px; box-sizing: border-box; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); color: var(--onfill); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; opacity: {{f.chipO}}"><svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.step}}</span></span>
+      </button></sc-for><div style="position: absolute; left: 0; right: 0; bottom: 0; height: 364px; box-sizing: border-box; padding: 16px 16px 24px; border-radius: 20px 20px 0 0; background: var(--surface); box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18); transform: translateY({{dk3.y}}); visibility: {{dk3.vis}}; transition: transform 360ms cubic-bezier(0.32, 0.72, 0, 1), visibility 360ms, background-color 280ms ease">
+      <div style="display: flex; gap: 8px; margin-bottom: 8px"><sc-for list="{{dk3.runs}}" as="d" hint-placeholder-count="2"><button type="button" tabindex="-1" style="flex: 1; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid {{d.bd}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: 700; cursor: pointer">{{d.name}}</button></sc-for></div>
+      <div style="display: flex; gap: 8px; margin-bottom: 8px"><sc-for list="{{dk3.days}}" as="d" hint-placeholder-count="3"><button type="button" tabindex="-1" style="flex: 1; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid {{d.bd}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: 700; cursor: pointer">{{d.name}}</button></sc-for></div>
+      <sc-for list="{{dk3.steps}}" as="d" hint-placeholder-count="5"><button type="button" tabindex="-1" style="width: 100%; height: 44px; padding: 0 14px; border: none; border-radius: 12px; background: {{d.bg}}; color: {{d.fg}}; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; transform: scale({{d.s}})"><span style="flex: 1">{{d.name}}</span><span style="display: flex; opacity: {{d.on}}"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg></span></button></sc-for>
+    </div><div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 96px; height: 112px; border-radius: 14px; overflow: hidden; border: 2px solid var(--accent); box-sizing: border-box; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); pointer-events: none; opacity: {{g3.o}}; transform: translate({{g3.x}}, {{g3.y}}) scale({{g3.s}}); transition: {{g3.t}}"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{g3.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{g3.band}}"></path><path d="{{g3.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{g3.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{g3.sub}}</span></span></div></section>
+
+<!-- 4 · 执行到这一步：材料直接出现在卡片上，点一下放大（可操作） -->
+<section aria-label="执行" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)">
+  <header style="box-sizing: border-box; height: 84px; display: flex; align-items: center; padding: 20px 16px 8px"><button type="button" aria-label="返回"  style="width: 28px; height: 44px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"></path></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 8px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">日本旅行</span><h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25">12/20</h1></div><span style="font-size: 15px; font-weight: 700; color: var(--muted); padding-right: 4px">4 / 9</span><button type="button" aria-label="文件" style="width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.9 2.2H16a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"></path></svg></button><button type="button" aria-label="编辑" style="width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h12"></path></svg></button></header>
+  <span aria-hidden="true" style="position: absolute; left: 35px; top: 84px; bottom: 0; width: 2px; background: var(--line)"></span><span aria-hidden="true" style="position: absolute; left: 35px; top: 84px; height: 160px; width: 2px; background: var(--accent)"></span>
+  <div style="position: absolute; left: 16px; right: 16px; top: 106px; opacity: 0.5; display: flex; align-items: center; height: 36px"><span aria-hidden="true" style="flex: 0 0 40px; display: flex; justify-content: center"><span style="width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent)"></span></span><span style="flex: 1; padding-left: 4px; font-size: 15px; font-weight: 700">东京塔</span><span style="font-size: 13px; font-weight: 600; color: var(--muted); padding-right: 4px">12/18 16:00</span></div><div style="position: absolute; left: 16px; right: 16px; top: 152px; opacity: 0.75; display: flex; align-items: center; height: 36px"><span aria-hidden="true" style="flex: 0 0 40px; display: flex; justify-content: center"><span style="width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent)"></span></span><span style="flex: 1; padding-left: 4px; font-size: 15px; font-weight: 700">河口湖站</span><span style="font-size: 13px; font-weight: 600; color: var(--muted); padding-right: 4px">08:30</span></div>
+  <span aria-hidden="true" style="position: absolute; left: 26px; top: 234px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--surface)"></span>
+  <div style="position: absolute; left: 56px; top: 212px; width: 318px; height: 270px; box-sizing: border-box; padding: 18px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--accent); box-shadow: 0 12px 32px rgba(194, 24, 91, 0.16)">
+    <div style="display: flex; align-items: baseline; gap: 10px; height: 30px"><span style="flex: 1; font-size: 24px; font-weight: 700; line-height: 30px">富士急乐园</span><span style="font-size: 13px; font-weight: 600; color: var(--accent-text)">09:10</span></div>
+    <span style="display: flex; align-items: center; gap: 5px; height: 26px; font-size: 13px; color: var(--muted)"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-4.8 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9.2 5.5 9.2z"></path><circle cx="10" cy="8.2" r="1.8"></circle></svg>富士急乐园</span>
+    <div style="height: 88px; margin-top: 12px"><button type="button" aria-label="富士急乐园门票" onClick="{{openRv}}" style="position: relative; width: 66px; height: 88px; padding: 0; border: none; border-radius: 10px; overflow: hidden; cursor: pointer; opacity: {{rv.thumbO}}; transition: none"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{rv.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{rv.band}}"></path><path d="{{rv.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{rv.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{rv.sub}}</span></span></button></div>
+    <div style="display: flex; gap: 8px; margin-top: 24px"><button type="button" aria-label="跳过" style="flex: 0 0 52px; height: 52px; padding: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5l7 5-7 5z"></path><path d="M15.5 5v10"></path></svg></button><button type="button" style="flex: 1; height: 52px; border-radius: 14px; border: none; background: var(--fill); color: var(--onfill); font-size: 17px; font-weight: 700; cursor: pointer">完成</button></div>
+  </div>
+  <svg aria-hidden="true" width="12" height="76" viewBox="0 0 12 76" style="position: absolute; left: 30px; top: 488px"><line x1="6" y1="2" x2="6" y2="74" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 7"></line></svg>
+  <span style="position: absolute; left: 56px; top: 510px; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--soft); color: var(--accent-text); font-size: 13px; font-weight: 700; display: flex; align-items: center">28 km · 45 分</span>
+  <div style="position: absolute; left: 56px; right: 16px; top: 562px; box-sizing: border-box; padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--line); display: flex; align-items: baseline"><span style="flex: 1; font-size: 18px; font-weight: 700">富士山五合目</span><span style="font-size: 13px; font-weight: 600; color: var(--muted)">10:00</span></div>
+  <div style="position: absolute; left: 16px; right: 16px; top: 646px; opacity: 0.6; display: flex; align-items: center; height: 36px"><span aria-hidden="true" style="flex: 0 0 40px; display: flex; justify-content: center"><span style="width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; background: var(--bg); border: 2px solid var(--line)"></span></span><span style="flex: 1; padding-left: 4px; font-size: 15px; font-weight: 700">忍野八海</span><span style="font-size: 13px; font-weight: 600; color: var(--muted); padding-right: 4px">14:00</span></div><div style="position: absolute; left: 16px; right: 16px; top: 696px; opacity: 0.4; display: flex; align-items: center; height: 36px"><span aria-hidden="true" style="flex: 0 0 40px; display: flex; justify-content: center"><span style="width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; background: var(--bg); border: 2px solid var(--line)"></span></span><span style="flex: 1; padding-left: 4px; font-size: 15px; font-weight: 700">温泉</span><span style="font-size: 13px; font-weight: 600; color: var(--muted); padding-right: 4px">16:00</span></div>
+  <button type="button" style="position: absolute; left: 16px; bottom: 24px; min-height: 44px; padding: 0 14px 0 10px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); color: var(--accent-text); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5-5 5 5"></path></svg>上一项</button>
+  <div style="position: absolute; inset: 0; background: #0E0E10; opacity: {{rv.bgO}}; pointer-events: {{rv.pe}}; transition: opacity 320ms ease"></div>
+    <div role="img" aria-label="{{rv.aria}}" style="position: absolute; left: {{rv.l}}; top: {{rv.tp}}; width: {{rv.w}}; height: {{rv.h}}; border-radius: 14px; overflow: hidden; pointer-events: none; visibility: {{rv.vis}}; transition: left 380ms cubic-bezier(0.32, 0.72, 0, 1), top 380ms cubic-bezier(0.32, 0.72, 0, 1), width 380ms cubic-bezier(0.32, 0.72, 0, 1), height 380ms cubic-bezier(0.32, 0.72, 0, 1)"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{rv.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{rv.band}}"></path><path d="{{rv.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{rv.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{rv.sub}}</span></span></div>
+    <div style="position: absolute; inset: 0; pointer-events: none; visibility: {{rv.vis}}; opacity: {{rv.bgO}}">
+      <button type="button" aria-label="关闭" onClick="{{closeRv}}" style="position: absolute; left: 12px; top: 24px; width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: #FFFFFF; cursor: pointer; pointer-events: {{rv.pe}}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"></path></svg></button></div>
+</section>
+
+<!-- 5 · 不想拖：编辑步骤时，在「文件」一栏点 ＋ 选照片 -->
+<section aria-label="编辑步骤" style="position: relative; flex: 0 0 390px; height: 844px; border-radius: 32px; overflow: hidden; background: var(--bg)"><div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4)"></div>
+  <form style="position: absolute; left: 0; right: 0; bottom: 0; border-radius: 20px 20px 0 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 28px; background: var(--surface)">
+    <h2 style="margin: 0; font-size: 18px; font-weight: 700">编辑任务</h2><label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)"><span>名称</span><input type="text" value="富士急乐园" style="width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400"></label><label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)"><span>地点</span><input type="text" value="富士急乐园" style="width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400"></label><label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted)"><span>开始时间</span><input type="text" value="2026/12/20 09:10" style="width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400"></label>
+    <div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 600; color: var(--muted)">文件</span><div style="display: flex; gap: 8px"><span role="img" aria-label="富士急乐园门票" style="position: relative; width: 66px; height: 88px; border-radius: 10px; overflow: hidden"><span aria-hidden="true" style="position: absolute; inset: 0; display: block; container-type: inline-size; overflow: hidden"><svg viewBox="0 0 174 232" preserveAspectRatio="xMidYMid slice" style="display: block; width: 100%; height: 100%"><rect width="174" height="232" fill="{{rv.bg}}"></rect><rect x="14" y="32" width="146" height="150" rx="8" fill="#FFFFFF"></rect><path d="M22 32h130a8 8 0 0 1 8 8v28H14V40a8 8 0 0 1 8-8z" fill="{{rv.band}}"></path><path d="{{rv.code}}" fill="#1A1A1D"></path></svg><span style="position: absolute; left: 0; right: 0; top: calc(50% + -37.93cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 9.20cqw; font-weight: 700; line-height: 1; color: #FFFFFF">{{rv.title}}</span><span style="position: absolute; left: 0; right: 0; top: calc(50% + -18.97cqw); transform: translateY(-50%); text-align: center; white-space: nowrap; font-size: 7.47cqw; font-weight: 600; line-height: 1; color: #33333A">{{rv.sub}}</span></span></span><button type="button" aria-label="添加文件" style="width: 66px; height: 88px; padding: 0; border-radius: 10px; border: 1.5px dashed var(--muted); background: transparent; color: var(--accent-text); cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"></path></svg></button></div></div>
+    <button type="button" style="min-height: 52px; margin-top: 4px; border-radius: 14px; border: none; background: var(--fill); color: var(--onfill); font-size: 16px; font-weight: 700; cursor: pointer">保存</button>
+  </form></section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":2110,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      page: 0, menu: false, born: null, gone: [], view: null, viewOn: false, confirm: false,
+      dock: false, run: 0, day: 2, hover: -1, drag: null, rv: 0,
+      files: [{ id: 'f1', k: 'flight', step: '成田机场 T2' }, { id: 'f2', k: 'hotel', step: '' }, { id: 'f3', k: 'tower', step: '东京塔' }, { id: 'f4', k: 'fuji', step: '' }]
+    };
+    this.timers = [];
+    this.n = 4;
+  }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); clearTimeout(this.hold); clearTimeout(this.dwell); }
+  later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
+  kind(k) {
+    var K = {
+      flight: ['#DCE8F7', '#2B5C9E', 'PVG → NRT', '12/18', '机票'], hotel: ['#F7EBD6', '#8A5A1F', '酒店', '12/18 – 12/20', '酒店预订'],
+      tower: ['#F9DFDB', '#B23A2E', '东京塔', '12/18 16:00', '东京塔门票'], fuji: ['#DAF0E2', '#23704A', '富士急乐园', '12/20 09:10', '富士急乐园门票'],
+      bus: ['#E6E0F5', '#5A4A9C', '高速巴士', '12/20 17:30', '巴士票']
+    }[k];
+    // Drawn 2D-code pattern (not a real code): 15 × 15 cells of 5 px.
+    var d = '', seed = k.length * 7 + k.charCodeAt(0);
+    for (var r = 0; r < 15; r++) for (var c = 0; c < 15; c++) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      var a = r > 9 ? 14 - r : r, b = c > 9 ? 14 - c : c, eye = a < 5 && b < 5 && !(r > 9 && c > 9);
+      var on = eye ? Math.max(Math.abs(a - 2), Math.abs(b - 2)) !== 1 || false : seed / 2147483648 > 0.5;
+      if (eye && (a === 4 || b === 4)) on = a === 4 && b === 4 ? true : Math.max(Math.abs(a - 2), Math.abs(b - 2)) === 2;
+      if (on) d += 'M' + (49.5 + c * 5) + ' ' + (98 + r * 5) + 'h5v5h-5z';
+    }
+    return { bg: K[0], band: K[1], title: K[2], sub: K[3], label: K[4], code: d };
+  }
+  slot(i) { return { x: 16 + (i % 2) * 184, y: 92 + Math.floor(i / 2) * 212 }; }
+  at(sec, e) {
+    var r = sec.getBoundingClientRect(), z = r.width / 390;
+    return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z };
+  }
+  attach(id, step) { return this.state.files.map(function (f) { return f.id === id ? Object.assign({}, f, { step: step }) : f; }); }
+  renderVals() {
+    var s = this.state, self = this;
+    var days = [
+      ['成田机场 T2', '浅草寺', '东京塔'], ['镰仓大佛', '江之岛'],
+      ['河口湖站', '富士急乐园', '富士山五合目', '忍野八海', '温泉']
+    ];
+    var vis = s.files.filter(function (f) { return s.gone.indexOf(f.id) < 0; });
+    var cur = s.files.find(function (f) { return f.id === s.view; }) || s.files[0];
+    var dragging = s.drag && !s.drag.end;
+    function tile(f, slot, extra) {
+      var k = self.kind(f.k);
+      return Object.assign({}, k, { x: slot.x + 'px', y: slot.y + 'px', s: 1, o: 1, pe: 'auto', step: f.step, chipO: f.step ? 1 : 0, aria: k.label + (f.step ? '，' + f.step : '') }, extra);
+    }
+    function dock(o) {
+      function look(on) { return { bg: on ? 'var(--fill)' : 'var(--bg)', fg: on ? 'var(--onfill)' : 'var(--text)', bd: on ? 'var(--fill)' : 'var(--line)' }; }
+      return {
+        y: o.open ? '0px' : '110%', vis: o.open ? 'visible' : 'hidden',
+        runs: ['12/20', '3/14'].map(function (n, i) { return Object.assign({ name: n, pick: function () { self.setState({ run: i }); } }, look(i === o.run)); }),
+        days: ['第 1 天', '第 2 天', '第 3 天'].map(function (n, i) { return Object.assign({ name: n, pick: function () { self.setState({ day: i }); } }, look(i === o.day)); }),
+        steps: days[o.day].map(function (n, i) {
+          var hot = i === o.hover;
+          return {
+            name: n, s: hot ? 1.02 : 1, on: hot || n === o.step ? 1 : 0,
+            bg: hot ? 'var(--soft)' : 'transparent', fg: hot || n === o.step ? 'var(--accent-text)' : 'var(--text)',
+            pick: function () { self.setState({ files: self.attach(s.view, n === o.step ? '' : n), dock: false }); }
+          };
+        })
+      };
+    }
+    var vi = Math.max(vis.indexOf(cur), 0), from = this.slot(vi), ck = this.kind(cur.k), fuji = this.kind('fuji');
+    var g = s.drag, gk = this.kind(g ? (s.files.find(function (f) { return f.id === g.id; }) || cur).k : 'fuji');
+    var demo = [{ k: 'flight', step: '成田机场 T2' }, { k: 'hotel', step: '' }, { k: 'tower', step: '东京塔' }, { k: 'fuji', step: '' }];
+    return {
+      themeCls: (this.props.dark ?? false) ? 't-dark' : 't-light',
+      tplRows: [
+        { num: '1', name: '第 1 天', meta: '3 小时 20 分 · ¥6,200' },
+        { num: '2', name: '第 2 天', meta: '2 小时 50 分 · ¥4,800' },
+        { num: '3', name: '第 3 天', meta: '3 小时 30 分 · ¥7,400' }
+      ],
+      planX: s.page ? '-28%' : '0%', planVis: s.page ? 'hidden' : 'visible', planDim: s.page ? 0.18 : 0,
+      filesX: s.page ? '0%' : '104%', filesVis: s.page ? 'visible' : 'hidden',
+      openFiles: function () { self.setState({ page: 1 }); },
+      closeFiles: function () { self.setState({ page: 0, menu: false }); },
+      files: s.files.map(function (f) {
+        var gone = s.gone.indexOf(f.id) >= 0, born = s.born === f.id;
+        var i = gone ? s.files.indexOf(f) : vis.indexOf(f);
+        var hid = s.view === f.id && s.viewShown;
+        return tile(f, self.slot(i), {
+          s: gone || born ? 0.86 : 1, o: gone || born || hid ? 0 : (g && g.id === f.id ? 0.35 : 1), pe: gone ? 'none' : 'auto',
+          down: function (e) {
+            var el = e.currentTarget, sec = el.closest('section'), p = self.at(sec, e), pid = e.pointerId;
+            self.suppress = false; self.start = p;
+            clearTimeout(self.hold);
+            self.hold = setTimeout(function () {
+              self.suppress = true;
+              try { el.setPointerCapture(pid); } catch (err) {}
+              self.setState({ drag: { id: f.id, x: p.x, y: p.y }, dock: true, hover: -1 });
+            }, 320);
+          },
+          tap: function () {
+            if (self.suppress) { self.suppress = false; return; }
+            self.setState({ view: f.id, viewShown: true, viewOn: false, confirm: false });
+            self.later(function () { self.setState({ viewOn: true }); }, 40);
+          }
+        });
+      }),
+      move: function (e) {
+        var d = self.state.drag, p = self.at(e.currentTarget, e);
+        if (!d) { if (self.start && Math.hypot(p.x - self.start.x, p.y - self.start.y) > 8) clearTimeout(self.hold); return; }
+        if (d.end) return;
+        var n = { drag: { id: d.id, x: p.x, y: p.y }, hover: -1 };
+        var over = null;
+        if (p.y >= 496 && p.y < 540) over = { run: p.x < 195 ? 0 : 1 };
+        else if (p.y >= 548 && p.y < 592) over = { day: Math.max(0, Math.min(2, Math.floor((p.x - 16) / 120))) };
+        else if (p.y >= 600) { var i = Math.floor((p.y - 600) / 44); if (i < days[self.state.day].length) n.hover = i; }
+        // A trip or a day switches only after the finger rests on it, so passing over changes nothing.
+        var key = over ? JSON.stringify(over) : '';
+        if (key !== self.overKey) {
+          self.overKey = key; clearTimeout(self.dwell);
+          if (over) self.dwell = setTimeout(function () { self.setState(over); }, 280);
+        }
+        self.setState(n);
+      },
+      up: function () {
+        clearTimeout(self.hold); clearTimeout(self.dwell); self.overKey = '';
+        var st = self.state, d = st.drag;
+        if (!d || d.end) return;
+        var hit = st.hover >= 0, idx = vis.findIndex(function (f) { return f.id === d.id; }), home = self.slot(idx);
+        var next = { drag: { id: d.id, x: hit ? 60 : home.x + 87, y: hit ? 622 + st.hover * 44 : home.y + 156, end: hit ? 'in' : 'back' } };
+        if (hit) next.files = self.attach(d.id, days[st.day][st.hover]);
+        self.setState(next);
+        self.later(function () { self.setState({ drag: null, dock: false, hover: -1 }); }, 300);
+      },
+      cancel: function () { clearTimeout(self.hold); clearTimeout(self.dwell); self.overKey = ''; if (self.state.drag) self.setState({ drag: null, dock: false, hover: -1 }); },
+      g: Object.assign({}, gk, {
+        x: (g ? g.x - 48 : 147) + 'px', y: (g ? g.y - (g.end === 'in' ? 56 : 112) : 300) + 'px',
+        s: !g ? 0.6 : g.end === 'in' ? 0.2 : 1, o: dragging ? 1 : 0,
+        t: dragging ? 'opacity 160ms ease' : 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 300ms ease'
+      }),
+      toggleMenu: function () { self.setState({ menu: !s.menu }); },
+      menuO: s.menu ? 1 : 0, menuY: s.menu ? '0px' : '12px', menuS: s.menu ? 1 : 0.94, menuPE: s.menu ? 'auto' : 'none', menuTab: s.menu ? '0' : '-1',
+      fabRot: s.menu ? '45deg' : '0deg', fabO: g ? 0 : 1, fabPE: g ? 'none' : 'auto',
+      add: function () {
+        if (vis.length >= 6) { self.setState({ menu: false }); return; }
+        var id = 'f' + (++self.n);
+        self.setState({ menu: false, born: id, files: [{ id: id, k: 'bus', step: '' }].concat(vis), gone: [] });
+        self.later(function () { self.setState({ born: null }); }, 60);
+      },
+      v: Object.assign({}, ck, {
+        aria: ck.label, step: cur.step || '步骤', vis: s.viewShown ? 'visible' : 'hidden', bgO: s.viewOn ? 1 : 0, pe: s.viewOn ? 'auto' : 'none',
+        l: (s.viewOn ? 24 : from.x) + 'px', tp: (s.viewOn ? 150 : from.y) + 'px', w: s.viewOn ? '342px' : '174px', h: s.viewOn ? '456px' : '200px'
+      }),
+      closeView: function () {
+        self.setState({ viewOn: false, dock: false, confirm: false });
+        self.later(function () { self.setState({ viewShown: false }); }, 390);
+      },
+      openDock: function () { self.setState({ dock: true, hover: -1 }); },
+      closeDock: function () { self.setState({ dock: false }); },
+      dockTapPE: s.dock && !g ? 'auto' : 'none',
+      dk: dock({ open: s.dock, run: s.run, day: s.day, hover: s.hover, step: g ? '' : cur.step }),
+      delAria: s.confirm ? '确认删除' : '删除', delW: s.confirm ? '104px' : '52px', delTW: s.confirm ? '32px' : '0px', delBg: s.confirm ? '#C62828' : '#2B2B31',
+      del: function () {
+        if (!s.confirm) { self.setState({ confirm: true }); return; }
+        var id = s.view;
+        self.setState({ viewOn: false, confirm: false });
+        self.later(function () { self.setState({ viewShown: false, gone: self.state.gone.concat([id]) }); }, 390);
+      },
+      files2: demo.map(function (f, i) { return tile(f, self.slot(i)); }),
+      files3: demo.map(function (f, i) { return tile(f, self.slot(i), i === 3 ? { o: 0.35 } : null); }),
+      dk3: dock({ open: true, run: 0, day: 2, hover: 1, step: '' }),
+      g3: Object.assign({}, fuji, { x: '206px', y: '604px', s: 1, o: 1, t: 'none' }),
+      rv: Object.assign({}, fuji, {
+        aria: fuji.label, vis: s.rv ? 'visible' : 'hidden', thumbO: s.rv ? 0 : 1, bgO: s.rv === 2 ? 1 : 0, pe: s.rv === 2 ? 'auto' : 'none',
+        l: s.rv === 2 ? '24px' : '75.5px', tp: s.rv === 2 ? '194px' : '299.5px', w: s.rv === 2 ? '342px' : '66px', h: s.rv === 2 ? '456px' : '88px'
+      }),
+      openRv: function () { self.setState({ rv: 1 }); self.later(function () { self.setState({ rv: 2 }); }, 40); },
+      closeRv: function () { self.setState({ rv: 1 }); self.later(function () { self.setState({ rv: 0 }); }, 390); }
+    };
+  }
+}
+</script>
+</body>
+</html>
