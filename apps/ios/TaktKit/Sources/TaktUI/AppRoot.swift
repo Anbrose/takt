@@ -16,6 +16,7 @@ import TaktNotes
 public struct AppRoot: View {
     @State private var backend: (any TaktBackend)?
     @State private var notes: NotesModel?
+    @State private var files: FilesHub?
     @State private var splash = true
     /// First launch shows 重播 / 开始; afterwards the splash plays and hands over by itself.
     @AppStorage("splash.seen") private var splashSeen = false
@@ -43,7 +44,9 @@ public struct AppRoot: View {
         ZStack {
             // Loads underneath while the splash plays.
             if let backend {
-                RootView(backend: backend, travel: travel, notes: notes, allowRecording: allowRecording)
+                RootView(
+                    backend: backend, travel: travel, notes: notes, files: files,
+                    projectsCache: demo ? nil : AppModel.defaultCacheURL, allowRecording: allowRecording)
             } else {
                 Palette.bg.ignoresSafeArea()
             }
@@ -66,6 +69,10 @@ public struct AppRoot: View {
                 // The 「长按拖到项目」 tip shows again on every demo launch.
                 UserDefaults.standard.removeObject(forKey: "notes.dragTipDone")
                 if #available(iOS 26, macOS 26, *) { notes = DemoNotes.model(backend: sample) }
+                let hub = DemoFiles.hub(backend: sample)
+                // -demoFiles: a run and four photos (文件 UI tests).
+                if info.arguments.contains("-demoFiles") { await DemoFiles.seed(hub, sample) }
+                files = hub
                 backend = sample
             } else {
                 let fromEnv = info.environment["TAKT_API_URL"].flatMap(URL.init(string:))
@@ -75,6 +82,7 @@ public struct AppRoot: View {
                     ?? Self.plist("TaktAPIToken")
                 let live = LiveBackend(baseURL: fromEnv ?? fromPlist ?? Self.defaultServer, token: token)
                 if #available(iOS 26, macOS 26, *) { notes = Self.liveNotes(live) }
+                files = FilesHub(backend: live, store: FileStore(root: FileStore.defaultRoot))
                 backend = live
             }
         }
@@ -91,6 +99,11 @@ public struct AppRoot: View {
                 if online, offline { await notes.resume() }
                 offline = !online
             }
+        }
+        // Photos an earlier session couldn't send, now and whenever the network returns.
+        .task(id: files == nil) {
+            guard let files else { return }
+            for await online in Self.network() where online { await files.resume() }
         }
     }
 
@@ -114,7 +127,7 @@ public struct AppRoot: View {
     }
 
     /// Whether the device is online, on every change.
-    private static func network() -> AsyncStream<Bool> {
+    static func network() -> AsyncStream<Bool> {
         AsyncStream { continuation in
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { continuation.yield($0.status == .satisfied) }

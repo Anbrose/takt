@@ -35,6 +35,10 @@ public typealias TaskPrerequisite = Components.Schemas.TaskPrerequisite
 public typealias WatchList = Components.Schemas.WatchList
 public typealias WatchListItem = Components.Schemas.WatchListItem
 
+public typealias ProjectFile = Components.Schemas.ProjectFile
+public typealias FileStep = Components.Schemas.FileStep
+public typealias FileUrl = Components.Schemas.FileUrl
+
 /// Task fields an edit can remove. The generated encoder drops nil, so a cleared field is sent
 /// as an explicit JSON `null` instead (see `ClearFieldsMiddleware`).
 public enum ClearableField: String, CaseIterable, Sendable {
@@ -181,6 +185,22 @@ public protocol TaktBackend: Sendable {
     func unskip(_ taskId: String) async throws -> RunDetail
     /// Every watched task: upcoming soonest first, then ended (latest first).
     func watches() async throws -> [WatchListItem]
+
+    // Files (文件区): photos kept with a project, each on at most one step per run.
+    /// Newest first.
+    func files(_ projectId: String) async throws -> [ProjectFile]
+    /// Idempotent on `id`. The photo itself follows: `uploadTicket(file:)`, PUT, `completeFile`.
+    func createFile(_ projectId: String, id: String, width: Int, height: Int) async throws -> ProjectFile
+    func uploadTicket(file id: String) async throws -> UploadTicket
+    /// 409 file_missing when storage doesn't have the photo.
+    func completeFile(_ id: String) async throws -> ProjectFile
+    /// A URL to read the photo for an hour. 409 file_missing before it is uploaded.
+    func fileURL(_ id: String) async throws -> FileUrl
+    /// Puts the file on a step of `run`, replacing its step there.
+    /// Errors: 400 cross_tree; 409 root_task, not_a_leaf, run_finished; 404 not_found.
+    func attachFile(_ id: String, run: String, task: String) async throws -> ProjectFile
+    func detachFile(_ id: String, run: String) async throws -> ProjectFile
+    func deleteFile(_ id: String) async throws
 }
 
 extension TaktBackend {
@@ -606,6 +626,84 @@ public struct LiveBackend: TaktBackend {
     public func watches() async throws -> [WatchListItem] {
         switch try await client.listWatches() {
         case .ok(let r): return try r.body.json.items
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    // MARK: Files
+
+    public func files(_ projectId: String) async throws -> [ProjectFile] {
+        switch try await client.listFiles(path: .init(projectId: projectId)) {
+        case .ok(let r): return try r.body.json.files
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func createFile(_ projectId: String, id: String, width: Int, height: Int) async throws -> ProjectFile {
+        switch try await client.createFile(
+            path: .init(projectId: projectId), body: .json(.init(id: id, width: width, height: height))
+        ) {
+        case .ok(let r): return try r.body.json
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func uploadTicket(file id: String) async throws -> UploadTicket {
+        switch try await client.uploadFile(path: .init(fileId: id)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func completeFile(_ id: String) async throws -> ProjectFile {
+        switch try await client.completeFile(path: .init(fileId: id)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func fileURL(_ id: String) async throws -> FileUrl {
+        switch try await client.fileUrl(path: .init(fileId: id)) {
+        case .ok(let r): return try r.body.json
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func attachFile(_ id: String, run: String, task: String) async throws -> ProjectFile {
+        switch try await client.attachFile(
+            path: .init(fileId: id, runId: run), body: .json(.init(taskId: task))
+        ) {
+        case .ok(let r): return try r.body.json
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func detachFile(_ id: String, run: String) async throws -> ProjectFile {
+        switch try await client.detachFile(path: .init(fileId: id, runId: run)) {
+        case .ok(let r): return try r.body.json
+        case .badRequest(let r): throw err(400, try r.body.json)
+        case .notFound(let r): throw err(404, try r.body.json)
+        case .conflict(let r): throw err(409, try r.body.json)
+        case .undocumented(let s, _): throw BackendError.unexpected(status: s)
+        }
+    }
+
+    public func deleteFile(_ id: String) async throws {
+        switch try await client.deleteFile(path: .init(fileId: id)) {
+        case .ok: return
+        case .notFound(let r): throw err(404, try r.body.json)
         case .undocumented(let s, _): throw BackendError.unexpected(status: s)
         }
     }

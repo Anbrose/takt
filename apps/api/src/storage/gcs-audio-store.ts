@@ -3,7 +3,7 @@ import type { AudioStore } from './audio-store.ts';
 
 const UPLOAD_TTL_MS = 7 * 24 * 3600 * 1000;
 
-/** Audio in a GCS bucket; the phone talks to GCS directly via resumable-session and signed URLs. */
+/** Audio and photos in a GCS bucket; the phone talks to GCS directly via resumable-session and signed URLs. */
 export class GcsAudioStore implements AudioStore {
   private readonly bucket;
 
@@ -11,7 +11,7 @@ export class GcsAudioStore implements AudioStore {
     this.bucket = storage.bucket(bucketName);
   }
 
-  async createUpload(object: string, contentType: 'audio/mp4') {
+  async createUpload(object: string, contentType: 'audio/mp4' | 'image/jpeg') {
     const [uploadUrl] = await this.bucket.file(object).createResumableUpload({ metadata: { contentType } });
     return { uploadUrl, expiresAt: new Date(Date.now() + UPLOAD_TTL_MS) };
   }

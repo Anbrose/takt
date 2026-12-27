@@ -167,6 +167,43 @@ export const noteSegments = pgTable(
   (t) => [primaryKey({ columns: [t.noteId, t.index] })],
 );
 
+/** A photo kept with a project (文件区). The id is chosen by the client so a retried create is idempotent. */
+export const projectFiles = pgTable(
+  'project_files',
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('project_files_project_idx').on(t.projectId, t.createdAt.desc())],
+);
+
+/** The step a file is attached to in a run: one per run, by the primary key. */
+export const fileSteps = pgTable(
+  'file_steps',
+  {
+    fileId: uuid('file_id')
+      .notNull()
+      .references(() => projectFiles.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.fileId, t.runId] }),
+    index('file_steps_run_idx').on(t.runId),
+    index('file_steps_task_idx').on(t.taskId),
+  ],
+);
+
 /** Monthly count of LLM extractions per owner (rate limit). */
 export const llmUsage = pgTable(
   'llm_usage',

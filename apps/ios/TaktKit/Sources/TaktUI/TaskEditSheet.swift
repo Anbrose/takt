@@ -6,12 +6,15 @@ import TaktAPI
 struct TaskEditSheet: View {
     let plan: PlanModel
     let level: LevelModel
+    var files: FilesModel?
     @Binding var task: TaskSummary?
     /// 监测 › chevron: the sheet closes and 消息 opens.
     let onMessages: (TaskSummary, WatchModel) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
     /// The task whose 保存 is in flight: the scrim can't close the sheet meanwhile.
     @State private var savingId: String?
+    @State private var viewing = FileViewing()
+    @State private var targets: StepTargets?
 
     var body: some View {
         // Closed = not in the hierarchy (VoiceOver and UI tests never find it); transitions keep the slide / fade.
@@ -25,7 +28,7 @@ struct TaskEditSheet: View {
                     .transition(.opacity)
 
                 TaskEditForm(
-                    plan: plan, level: level, task: t, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
+                    plan: plan, level: level, files: files, viewing: viewing, task: t, timeZone: TimeZone(identifier: plan.project.timeZone) ?? .current,
                     onSaving: { savingId = $0 ? t.id : nil },
                     // A save that finishes late must not close a sheet opened for another task since.
                     onClose: { if task?.id == t.id { close() } },
@@ -37,9 +40,19 @@ struct TaskEditSheet: View {
                 .id(t.id)
                 .transition(reduce ? .opacity : .move(edge: .bottom))
                 .zIndex(1)
+
+                if let files, let targets {
+                    FileViewer(files: files, viewing: viewing, targets: targets).zIndex(2)
+                }
             }
         }
         .animation(reduce ? Motion.fade : Motion.sheet, value: task?.id)
+        .task(id: task?.id) {
+            guard task != nil, let run = plan.run else { return }
+            let t = targets ?? plan.stepTargets()
+            targets = t
+            await t.load(preferred: run.id)
+        }
     }
 
     private func close() {
@@ -50,6 +63,8 @@ struct TaskEditSheet: View {
 private struct TaskEditForm: View {
     let plan: PlanModel
     let level: LevelModel
+    let files: FilesModel?
+    let viewing: FileViewing
     let task: TaskSummary
     let timeZone: TimeZone
     let onSaving: (Bool) -> Void
@@ -67,18 +82,21 @@ private struct TaskEditForm: View {
     @State private var watchOn = false
     @State private var draft = KeywordDraft()
     @State private var saving = false
+    @State private var album = false
     @State private var contentHeight: CGFloat = 0
     /// Closing the AI section folds the form 80 ms late, after its content has started fading.
     @State private var foldDelay: Double = 0
     @FocusState private var focus: Field?
 
     init(
-        plan: PlanModel, level: LevelModel, task: TaskSummary, timeZone: TimeZone,
+        plan: PlanModel, level: LevelModel, files: FilesModel?, viewing: FileViewing, task: TaskSummary, timeZone: TimeZone,
         onSaving: @escaping (Bool) -> Void, onClose: @escaping () -> Void,
         onMessages: @escaping (WatchModel) -> Void
     ) {
         self.plan = plan
         self.level = level
+        self.files = files
+        self.viewing = viewing
         self.task = task
         self.timeZone = timeZone
         self.onSaving = onSaving
@@ -132,6 +150,7 @@ private struct TaskEditForm: View {
                 onSubmit: { focus = nil })
             if plan.isRun {
                 startField
+                if let files, task.childCount == 0 { filesField(files) }
                 WatchSection(
                     watch: watch, on: watchSwitch, taskName: shownName, draft: draft,
                     onMessages: { onMessages(watch) })
@@ -154,6 +173,45 @@ private struct TaskEditForm: View {
     private var shownName: String {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? task.name : n
+    }
+
+    // MARK: 文件
+
+    /// The step's photos; ＋ adds from the album straight onto the step (kept whether or not the form is saved).
+    private func filesField(_ files: FilesModel) -> some View {
+        let items = files.files(on: task.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("文件").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.muted)
+            FileStrip(items: items, files: files, viewing: viewing) {
+                Button { album = true } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Palette.accentText)
+                        .frame(width: 66, height: 88)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(Palette.muted, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加文件")
+            }
+            .animation(reduce ? Motion.fade : Motion.collapse, value: items.map(\.id))
+        }
+        .album(isPresented: $album) { data in
+            guard let run = plan.run else { return }
+            var id: String?
+            if let data { id = await files.add(data) }
+            guard let id else {
+                level.notice = "添加失败"
+                files.notice = nil
+                return
+            }
+            if await !files.setStep(id, run: run.id, to: (task.id, task.name)) {
+                level.notice = files.notice
+                files.notice = nil
+            }
+        }
     }
 
     // MARK: 开始时间

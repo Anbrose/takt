@@ -32,6 +32,9 @@ public actor InMemoryBackend: TaktBackend {
     private var noteRows: [String: NoteRow] = [:]
     /// Watched tasks by task id.
     private var watches: [String: WatchRow] = [:]
+    /// Project files, oldest first, and the ones given an upload ticket (only those can be completed).
+    private var fileRows: [ProjectFile] = []
+    private var fileTickets: Set<String> = []
     /// Calls made, for tests.
     public private(set) var calls: [String] = []
     /// When set, the next call (whose name starts with `failOn`, if given) throws this error.
@@ -138,6 +141,7 @@ public actor InMemoryBackend: TaktBackend {
         // Its runs go with it.
         for r in runRows where r.projectId == id { drop(r.rootTaskId) }
         runRows.removeAll { $0.projectId == id }
+        fileRows.removeAll { $0.projectId == id }
         drop(projectList[i].rootTaskId)
         projectList.remove(at: i)
     }
@@ -1059,7 +1063,104 @@ public actor InMemoryBackend: TaktBackend {
         for t in subtree(root) {
             nodes[t] = nil
             watches[t] = nil
+            for i in fileRows.indices { fileRows[i].steps.removeAll { $0.taskId == t } }
         }
+    }
+
+    // MARK: Files
+
+    public func files(_ projectId: String) async throws -> [ProjectFile] {
+        try check("files \(projectId)")
+        guard projectList.contains(where: { $0.id == projectId }) else { throw notFound }
+        let out = Array(fileRows.filter { $0.projectId == projectId }.map(named).reversed())
+        await delayIfAsked("files \(projectId)")
+        return out
+    }
+
+    public func createFile(_ projectId: String, id: String, width: Int, height: Int) async throws -> ProjectFile {
+        try check("createFile \(id)")
+        guard projectList.contains(where: { $0.id == projectId }) else { throw notFound }
+        if let old = fileRows.first(where: { $0.id == id }) {
+            guard old.projectId == projectId else {
+                throw BackendError.api(status: 409, code: "file_id_taken", message: "File id is already in use")
+            }
+            return named(old)
+        }
+        let f = ProjectFile(
+            id: id, projectId: projectId, width: width, height: height, uploaded: false, createdAt: Date(), steps: [])
+        fileRows.append(f)
+        return f
+    }
+
+    public func uploadTicket(file id: String) async throws -> UploadTicket {
+        try check("uploadTicket \(id)")
+        _ = try fileIndex(id)
+        fileTickets.insert(id)
+        return UploadTicket(uploadUrl: "memory://files/\(id).jpg", expiresAt: Date().addingTimeInterval(900))
+    }
+
+    public func completeFile(_ id: String) async throws -> ProjectFile {
+        try check("completeFile \(id)")
+        let i = try fileIndex(id)
+        guard fileTickets.contains(id) else {
+            throw BackendError.api(status: 409, code: "file_missing", message: "not uploaded")
+        }
+        fileRows[i].uploaded = true
+        return named(fileRows[i])
+    }
+
+    public func fileURL(_ id: String) async throws -> FileUrl {
+        try check("fileURL \(id)")
+        guard fileRows[try fileIndex(id)].uploaded else {
+            throw BackendError.api(status: 409, code: "file_missing", message: "not uploaded")
+        }
+        return FileUrl(url: "memory://files/\(id).jpg", expiresAt: Date().addingTimeInterval(3600))
+    }
+
+    public func attachFile(_ id: String, run: String, task: String) async throws -> ProjectFile {
+        try check("attachFile \(id)")
+        let i = try fileIndex(id), r = runRows[try runIndex(run)]
+        guard r.projectId == fileRows[i].projectId else { throw crossTree }
+        try assertWritable(r.rootTaskId, .edit)
+        guard let node = nodes[task], rootOf(task) == r.rootTaskId else { throw crossTree }
+        guard node.parent != nil else {
+            throw BackendError.api(status: 409, code: "root_task", message: "The run root is not a step")
+        }
+        guard node.children.isEmpty else {
+            throw BackendError.api(status: 409, code: "not_a_leaf", message: "Files go on steps, not on stages")
+        }
+        fileRows[i].steps.removeAll { $0.runId == run }
+        fileRows[i].steps.append(FileStep(runId: run, taskId: task, taskName: node.summary.name))
+        return named(fileRows[i])
+    }
+
+    public func detachFile(_ id: String, run: String) async throws -> ProjectFile {
+        try check("detachFile \(id)")
+        let i = try fileIndex(id), r = runRows[try runIndex(run)]
+        guard r.projectId == fileRows[i].projectId else { throw crossTree }
+        try assertWritable(r.rootTaskId, .edit)
+        fileRows[i].steps.removeAll { $0.runId == run }
+        return named(fileRows[i])
+    }
+
+    public func deleteFile(_ id: String) async throws {
+        try check("deleteFile \(id)")
+        fileRows.remove(at: try fileIndex(id))
+        fileTickets.remove(id)
+    }
+
+    private var crossTree: BackendError { .api(status: 400, code: "cross_tree", message: "Another tree") }
+
+    private func fileIndex(_ id: String) throws -> Int {
+        guard let i = fileRows.firstIndex(where: { $0.id == id }) else { throw notFound }
+        return i
+    }
+
+    /// With the steps' names as they are now.
+    private func named(_ f: ProjectFile) -> ProjectFile {
+        var f = f
+        for i in f.steps.indices { f.steps[i].taskName = nodes[f.steps[i].taskId]?.summary.name ?? f.steps[i].taskName }
+        return f
     }
 
     // MARK: Building

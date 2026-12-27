@@ -17,7 +17,7 @@ TaktKit/             Swift Package
 1. 启动后端：在仓库根目录运行 `pnpm seed && pnpm dev`。
 2. 打开 `Takt.xcodeproj`。第一次构建时 Xcode 会请求信任 `OpenAPIGenerator` 插件，点「Trust & Enable」。
 3. 选 Takt scheme，在模拟器上运行。默认连接 `http://127.0.0.1:3000`；可以在 scheme 的环境变量里改 `TAKT_API_URL`（真机要填 Mac 的局域网 IP）。
-4. 不想启动服务器的话，在 scheme 里勾选启动参数 `-demo`，App 会改用内存里的日本旅行示例数据。
+4. 不想启动服务器的话，在 scheme 里勾选启动参数 `-demo`，App 会改用内存里的日本旅行示例数据。再加 `-demoFiles` 会多一次执行和四张示例票（文件区）。
 
 ## 测试
 

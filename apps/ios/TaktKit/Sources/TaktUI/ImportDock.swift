@@ -618,35 +618,29 @@ struct NestConfirm: View {
 // MARK: - Long press
 
 #if canImport(UIKit)
-/// Long press (420 ms, 8 pt tolerance) that keeps reporting the finger until it lifts. UIKit, because a
+/// Long press (8 pt tolerance) that keeps reporting the finger, in `space`, until it lifts. UIKit, because a
 /// SwiftUI long press → drag sequence knows nothing of the finger until it moves (the ghost must appear
-/// under it at 420 ms) and a scroll view doesn't share touches with a simultaneous SwiftUI drag.
-@available(iOS 26, *)
-struct LiftPress: UIGestureRecognizerRepresentable {
+/// under it at once) and a scroll view doesn't share touches with a simultaneous SwiftUI drag.
+@available(iOS 18, *)
+struct LiftPress<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
+    let space: Space
+    var hold: TimeInterval = 0.42
     let onLift: (CGPoint) -> Void
     let onMove: (CGPoint) -> Void
     let onEnd: (_ released: Bool) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let g = UILongPressGestureRecognizer()
-        g.minimumPressDuration = 0.42
+        g.minimumPressDuration = hold
         g.allowableMovement = 8
         g.delegate = context.coordinator
         return g
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    /// Shares touches with the buttons inside the row, but not with the scroll view: once lifted, the list
-    /// stays put.
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            !(other.view is UIScrollView)
-        }
-    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> LiftPressDelegate { LiftPressDelegate() }
 
     func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
-        let p = context.converter.location(in: .named(NoteDetailScreen.space))
+        let p = context.converter.location(in: space)
         switch g.state {
         case .began: onLift(p)
         case .changed: onMove(p)
@@ -658,12 +652,22 @@ struct LiftPress: UIGestureRecognizerRepresentable {
 }
 #endif
 
+#if canImport(UIKit)
+/// Shares touches with the buttons inside the row, but not with the scroll view: once lifted, the list stays put.
+final class LiftPressDelegate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        !(other.view is UIScrollView)
+    }
+}
+#endif
+
 @available(iOS 26, macOS 26, *)
 extension View {
     /// Long press lifts `chain` (or one `step` of it) into the drag.
     func liftable(_ drag: ImportDrag, chain: Chain, step: ChainStep?) -> some View {
         #if canImport(UIKit)
         gesture(LiftPress(
+            space: .named(NoteDetailScreen.space),
             onLift: { drag.lift(chain: chain, step: step, at: $0) },
             onMove: { drag.move(to: $0) },
             onEnd: { drag.end(released: $0) }))

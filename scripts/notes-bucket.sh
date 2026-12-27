@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 创建录音笔记用的 GCS bucket，并给 Cloud Run 默认服务账号授权。可重复运行。
+# 创建录音笔记和项目照片（文件区）用的 GCS bucket，并给 Cloud Run 默认服务账号授权。可重复运行。
 #   GCP_PROJECT=my-project ./scripts/notes-bucket.sh
 # 可选：REGION（默认 australia-southeast1）、BUCKET（默认 ${GCP_PROJECT}-takt-notes）
 set -euo pipefail

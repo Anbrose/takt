@@ -33,6 +33,8 @@ public struct RootView: View {
             case note(NoteDetailModel, ImportDockModel, cue: Int?)
             /// 订阅: every watched task.
             case subscriptions(SubscriptionsModel)
+            /// 文件 of a project; `run`: the one it was opened from.
+            case files(FilesModel, StepTargets, Project, run: String?)
             /// One task's 消息, opened from 订阅.
             case watch(WatchListItem, WatchModel, SubscriptionsModel)
         }
@@ -47,9 +49,11 @@ public struct RootView: View {
         backend: any TaktBackend,
         travel: TravelTimes = TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil),
         notes: NotesModel? = nil,
+        files: FilesHub? = nil,
+        projectsCache: URL? = nil,
         allowRecording: @escaping @MainActor () async -> Bool = { true }
     ) {
-        _app = State(initialValue: AppModel(backend: backend, travel: travel))
+        _app = State(initialValue: AppModel(backend: backend, travel: travel, files: files, cacheURL: projectsCache))
         self.backend = backend
         self.notes = notes
         self.allowRecording = allowRecording
@@ -89,6 +93,8 @@ public struct RootView: View {
         .background(Palette.bg.ignoresSafeArea())
         .preferredColorScheme(theme.wrappedValue.colorScheme)
         .task { await app.start(animation: Motion.fade) }
+        // Started without a network: the real list as soon as there is one.
+        .task { for await online in AppRoot.network() where online && app.stale { await app.start(animation: Motion.fade) } }
         .task { if notesOn { await notes?.load() } }
     }
 
@@ -135,7 +141,8 @@ public struct RootView: View {
                 DispatchQueue.main.async {
                     app.closeProject(animation: pushAnimation)
                 }
-            }, onOpenRun: { openRun($0, of: plan.project) })
+            }, onOpenRun: { openRun($0, of: plan.project) },
+               files: app.files.model(plan.project.id), onFiles: { openFiles(plan.project) })
             .id(plan.project.id)
             .modifier(Covered(on: !routes.isEmpty, width: width, reduce: reduce))
             .modifier(Pushed(reduce: reduce))
@@ -159,11 +166,19 @@ public struct RootView: View {
         case .search(let search):
             SearchScreen(model: search, onBack: pop, onOpen: openHit)
         case .plan(let plan):
-            PlanScreen(plan: plan, theme: theme, onExit: pop, onOpenRun: { openRun($0, of: plan.project) })
+            PlanScreen(
+                plan: plan, theme: theme, onExit: pop, onOpenRun: { openRun($0, of: plan.project) },
+                files: app.files.model(plan.project.id), onFiles: { openFiles(plan.project) })
         case .run(let run, let project):
-            RunScreen(model: run, projectName: project.name, onBack: pop) { r in
+            RunScreen(
+                model: run, projectName: project.name, files: app.files.model(project.id),
+                targets: StepTargets(projectId: project.id, backend: backend), onBack: pop,
+                onFiles: { openFiles(project, run: run.runId) }
+            ) { r in
                 push(.plan(app.plan(for: project, run: r)))
             }
+        case .files(let files, let targets, let project, let run):
+            FilesScreen(files: files, targets: targets, projectName: project.name, run: run, onBack: pop)
         case .subscriptions(let subs):
             SubscriptionsScreen(model: subs, onBack: pop) { item in
                 push(.watch(item, subs.watchModel(for: item), subs))
@@ -221,6 +236,12 @@ public struct RootView: View {
     private func openRun(_ run: Run, of project: Project) {
         if case .run = routes.last?.kind { return }
         push(.run(app.runModel(run.id), project))
+    }
+
+    /// 文件 of `project`; from 执行, its own run comes first in the dock.
+    private func openFiles(_ project: Project, run: String? = nil) {
+        if case .files = routes.last?.kind { return }
+        push(.files(app.files.model(project.id), StepTargets(projectId: project.id, backend: backend), project, run: run))
     }
 
     /// Pushes at once; the detail loads itself and shows its loading state meanwhile.

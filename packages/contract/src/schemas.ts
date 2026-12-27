@@ -503,7 +503,7 @@ export const CompleteSegment = z.object({ durationMs: Ms }).meta({ id: 'Complete
 
 export const UploadTicket = z
   .object({ uploadUrl: z.url(), expiresAt: z.iso.datetime() })
-  .meta({ id: 'UploadTicket', description: 'Signed URL; the phone PUTs the audio straight to storage.' });
+  .meta({ id: 'UploadTicket', description: 'Signed URL; the phone PUTs the file straight to storage.' });
 
 export const AudioUrls = z
   .object({
@@ -540,6 +540,39 @@ export const MoveResult = z
 export const ImportResult = z.object({ level: Level, note: Note }).meta({ id: 'ImportResult' });
 
 export const DeletedNote = z.object({ id: z.uuid() }).meta({ id: 'DeletedNote' });
+
+// Project files (文件区): photos of tickets and bookings, attachable to steps of a run.
+export const FileStep = z
+  .object({ runId: z.uuid(), taskId: z.uuid(), taskName: z.string() })
+  .meta({ id: 'FileStep', description: 'The step of one run a file is attached to (at most one per run).' });
+
+const Pixels = z.int().min(1).max(20000);
+
+export const ProjectFile = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    width: Pixels,
+    height: Pixels,
+    /** The photo is in storage; before that only the phone that added it has it. */
+    uploaded: z.boolean(),
+    createdAt: z.iso.datetime(),
+    steps: z.array(FileStep),
+  })
+  .meta({ id: 'ProjectFile', description: 'A JPEG photo kept with a project.' });
+
+export const FileList = z.object({ files: z.array(ProjectFile) }).meta({ id: 'FileList' });
+
+export const CreateFile = z
+  .object({ id: z.uuid(), width: Pixels, height: Pixels })
+  .meta({ id: 'CreateFile', description: 'Client-chosen id makes a retried create idempotent.' });
+
+export const FileUrl = z.object({ url: z.url(), expiresAt: z.iso.datetime() }).meta({ id: 'FileUrl' });
+
+export const AttachFile = z.object({ taskId: z.uuid() }).meta({ id: 'AttachFile' });
+
+export const DeletedFile = z.object({ id: z.uuid() }).meta({ id: 'DeletedFile' });
+
 export const Rates = z
   .object({
     base: z.string().regex(/^[A-Z]{3}$/),
@@ -567,6 +600,8 @@ export const PlanQuery = z.object({
   travel: Travel.optional(),
 });
 export const NoteParams = z.object({ noteId: z.uuid() });
+export const FileParams = z.object({ fileId: z.uuid() });
+export const FileStepParams = z.object({ fileId: z.uuid(), runId: z.uuid() });
 export const SegmentParams = z.object({
   noteId: z.uuid(),
   index: z.coerce.number().int().min(0).max(999),
