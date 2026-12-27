@@ -148,7 +148,9 @@ public final class AppModel {
 
     public private(set) var phase: Phase = .loading
     /// Newest first (the server's order).
-    public private(set) var projects: [Project] = []
+    public private(set) var projects: [Project] = [] {
+        didSet { if projects != oldValue { keep() } }
+    }
     /// The project being planned, pushed over the list; nil = the list is showing.
     public private(set) var open: PlanModel?
     /// Short failure message for the list's toast.
@@ -156,9 +158,16 @@ public final class AppModel {
     private let backend: any TaktBackend
     /// One cache of travel times for every project.
     private let travel: TravelTimes
+    /// The projects' files areas (文件).
+    public let files: FilesHub
+    /// The last list, so a cold start without a network still opens (its files are on the phone). nil = not kept.
+    private let cacheURL: URL?
 
-    public init(backend: any TaktBackend, travel: TravelTimes? = nil) {
+    public init(backend: any TaktBackend, travel: TravelTimes? = nil, files: FilesHub? = nil, cacheURL: URL? = nil) {
         self.backend = backend
+        self.files = files ?? FilesHub(
+            backend: backend, store: FileStore(root: FileManager.default.temporaryDirectory.appending(path: "files-\(UUID().uuidString)")))
+        self.cacheURL = cacheURL
         self.travel = travel ?? TravelTimes(provider: StraightLineTravelProvider(), cacheURL: nil)
     }
 
@@ -172,8 +181,30 @@ public final class AppModel {
             }
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
-            withAnimation(animation) { phase = .failed("连不上服务器") }
+            let kept = cached()
+            withAnimation(animation) {
+                if let kept {
+                    projects = kept
+                    phase = .ready
+                } else {
+                    phase = .failed("连不上服务器")
+                }
+            }
         }
+    }
+
+    public static var defaultCacheURL: URL { URL.applicationSupportDirectory.appending(path: "projects.json") }
+
+    private func cached() -> [Project]? {
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
+              let list = try? JSONDecoder().decode([Project].self, from: data), !list.isEmpty else { return nil }
+        return list
+    }
+
+    private func keep() {
+        guard let cacheURL, let data = try? JSONEncoder().encode(projects) else { return }
+        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: cacheURL, options: .atomic)
     }
 
     /// 执行 for one run of a project.
@@ -250,6 +281,7 @@ public final class AppModel {
         withAnimation(animation) { _ = projects.remove(at: i) }
         do {
             try await backend.deleteProject(id)
+            files.projectDeleted(id)
         } catch {
             log.error("delete project failed: \(String(describing: error), privacy: .public)")
             withAnimation(animation) {

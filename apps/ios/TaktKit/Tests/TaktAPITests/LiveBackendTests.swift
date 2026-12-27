@@ -281,3 +281,23 @@ private let detailJSON = #"{"run":\#(runJSON),"state":{"projectId":"p","runId":"
     _ = try await backend(#"{"id":"run1"}"#, recorder: rec).deleteRun("run1")
     #expect(await rec.call() == "DELETE /runs/run1")
 }
+
+@Test func attachingAFileHitsItsRouteAndDecodes() async throws {
+    let id = "11111111-1111-4111-8111-111111111111", run = "22222222-2222-4222-8222-222222222222"
+    let task = "33333333-3333-4333-8333-333333333333"
+    let rec = Recorder()
+    let json = """
+    {"id":"\(id)","projectId":"\(run)","width":1200,"height":1600,"uploaded":true,
+     "createdAt":"2026-12-27T01:02:03.004Z","steps":[{"runId":"\(run)","taskId":"\(task)","taskName":"东京塔"}]}
+    """
+    let f = try await backend(json, recorder: rec).attachFile(id, run: run, task: task)
+    #expect(f.uploaded && f.steps.map(\.taskName) == ["东京塔"])
+    let request = await rec.request
+    #expect(request?.method == .put && request?.path == "/files/\(id)/steps/\(run)")
+    #expect(object(await rec.body)["taskId"] as? String == task)
+}
+
+@Test func aMissingPhotoIsAnApiError() async throws {
+    let b = backend(#"{"error":"file_missing","message":"x"}"#, status: .conflict)
+    await #expect(throws: BackendError.api(status: 409, code: "file_missing", message: "x")) { try await b.fileURL("a") }
+}

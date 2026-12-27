@@ -313,6 +313,18 @@ final class LostCreateResponse: TaktBackend, @unchecked Sendable {
     func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
     func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
     func watches() async throws -> [WatchListItem] { try await inner.watches() }
+    func files(_ projectId: String) async throws -> [ProjectFile] { try await inner.files(projectId) }
+    func createFile(_ projectId: String, id: String, width: Int, height: Int) async throws -> ProjectFile {
+        try await inner.createFile(projectId, id: id, width: width, height: height)
+    }
+    func uploadTicket(file id: String) async throws -> UploadTicket { try await inner.uploadTicket(file: id) }
+    func completeFile(_ id: String) async throws -> ProjectFile { try await inner.completeFile(id) }
+    func fileURL(_ id: String) async throws -> FileUrl { try await inner.fileURL(id) }
+    func attachFile(_ id: String, run: String, task: String) async throws -> ProjectFile {
+        try await inner.attachFile(id, run: run, task: task)
+    }
+    func detachFile(_ id: String, run: String) async throws -> ProjectFile { try await inner.detachFile(id, run: run) }
+    func deleteFile(_ id: String) async throws { try await inner.deleteFile(id) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
@@ -447,6 +459,18 @@ private struct GatedBackend: TaktBackend {
     func skip(_ taskId: String) async throws -> RunDetail { try await inner.skip(taskId) }
     func unskip(_ taskId: String) async throws -> RunDetail { try await inner.unskip(taskId) }
     func watches() async throws -> [WatchListItem] { try await inner.watches() }
+    func files(_ projectId: String) async throws -> [ProjectFile] { try await inner.files(projectId) }
+    func createFile(_ projectId: String, id: String, width: Int, height: Int) async throws -> ProjectFile {
+        try await inner.createFile(projectId, id: id, width: width, height: height)
+    }
+    func uploadTicket(file id: String) async throws -> UploadTicket { try await inner.uploadTicket(file: id) }
+    func completeFile(_ id: String) async throws -> ProjectFile { try await inner.completeFile(id) }
+    func fileURL(_ id: String) async throws -> FileUrl { try await inner.fileURL(id) }
+    func attachFile(_ id: String, run: String, task: String) async throws -> ProjectFile {
+        try await inner.attachFile(id, run: run, task: task)
+    }
+    func detachFile(_ id: String, run: String) async throws -> ProjectFile { try await inner.detachFile(id, run: run) }
+    func deleteFile(_ id: String) async throws { try await inner.deleteFile(id) }
     func importNote(_ id: String, parent: String, picks: [ImportPick], before: String?) async throws -> (level: Level, note: Note) {
         try await inner.importNote(id, parent: parent, picks: picks, before: before)
     }
