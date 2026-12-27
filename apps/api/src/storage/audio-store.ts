@@ -1,6 +1,7 @@
+/** Private object storage the phone uploads to and reads from directly: note audio and project photos. */
 export interface AudioStore {
   /** Starts a GCS resumable session; the returned URL accepts PUTs with no credentials. */
-  createUpload(object: string, contentType: 'audio/mp4'): Promise<{ uploadUrl: string; expiresAt: Date }>;
+  createUpload(object: string, contentType: 'audio/mp4' | 'image/jpeg'): Promise<{ uploadUrl: string; expiresAt: Date }>;
   /** Size in bytes, or null when the object doesn't exist (yet). */
   stat(object: string): Promise<{ size: number } | null>;
   readUrl(object: string, ttlSeconds: number): Promise<{ url: string; expiresAt: Date }>;
@@ -11,6 +12,11 @@ export const segmentObject = (owner: string, noteId: string, index: number) =>
   `notes/${owner}/${noteId}/${index}.m4a`;
 
 export const notePrefix = (owner: string, noteId: string) => `notes/${owner}/${noteId}/`;
+
+export const fileObject = (owner: string, projectId: string, fileId: string) =>
+  `${projectFilesPrefix(owner, projectId)}${fileId}.jpg`;
+
+export const projectFilesPrefix = (owner: string, projectId: string) => `files/${owner}/${projectId}/`;
 
 const UPLOAD_TTL_MS = 7 * 24 * 3600 * 1000;
 

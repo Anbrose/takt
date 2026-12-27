@@ -7,6 +7,7 @@ import { route, type ResolveOwner } from '../http.ts';
 import { activeRunCounts } from '../services/runs.ts';
 import { assertProject, loadTree, projectOut, summaryOf, type Loaded, type ProjectRow, type ProjectTree } from '../services/tree.ts';
 import { projectsWithNews, treeBadges, type WatchCtx } from '../services/watch-view.ts';
+import { projectFilesPrefix, type AudioStore } from '../storage/audio-store.ts';
 
 export async function createProject(
   db: Db,
@@ -56,7 +57,7 @@ export async function projectView(db: Db, owner: string, p: ProjectRow, rootTask
   return projectOut(p, rootTaskId, news.has(p.id), active.get(p.id) ?? 0);
 }
 
-export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx) {
+export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner, ctx: WatchCtx, store: AudioStore) {
 
   route(app, owner, routes.listProjects, async ({ owner }) => {
     const rows = await db
@@ -113,7 +114,9 @@ export function projectRoutes(app: FastifyInstance, db: Db, owner: ResolveOwner,
 
   route(app, owner, routes.deleteProject, async ({ owner, params }) => {
     const { p } = await assertProject(db, owner, params.projectId);
-    // runs, tasks and prerequisites go with it (ON DELETE CASCADE).
+    // Photos first: if it fails the project stays, so a retry deletes them again.
+    await store.deletePrefix(projectFilesPrefix(owner, p.id));
+    // runs, tasks, files and prerequisites go with it (ON DELETE CASCADE).
     await db.delete(projects).where(eq(projects.id, p.id));
     return { id: p.id };
   });

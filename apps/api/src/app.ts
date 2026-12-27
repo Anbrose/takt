@@ -5,6 +5,7 @@ import { installErrorHandler, type ResolveOwner } from './http.ts';
 import { config } from './config.ts';
 import { FakeExtractor, type ExtractLimits, type Extractor } from './llm/extractor.ts';
 import { VertexExtractor } from './llm/vertex-extractor.ts';
+import { fileRoutes } from './routes/files.ts';
 import { fxRoutes } from './routes/fx.ts';
 import { levelRoutes } from './routes/levels.ts';
 import { noteRoutes } from './routes/notes.ts';
@@ -144,7 +145,7 @@ export function buildApp({
     });
   }
   app.get('/health', async () => ({ ok: true }));
-  projectRoutes(app, db, resolveOwner, watch);
+  projectRoutes(app, db, resolveOwner, watch, audioStore);
   levelRoutes(app, db, resolveOwner, watch);
   taskRoutes(app, db, resolveOwner, watch);
   runRoutes(app, db, resolveOwner, watch);
@@ -152,6 +153,7 @@ export function buildApp({
   internalRoutes(app, db, watch, watchTickToken === undefined ? config.watchTickToken : (watchTickToken ?? undefined), tickLock);
   searchRoutes(app, db, resolveOwner);
   noteRoutes(app, db, resolveOwner, audioStore, extractor, limits);
+  fileRoutes(app, db, resolveOwner, audioStore);
   fxRoutes(app, fx, resolveOwner);
   return app;
 }
